@@ -24,6 +24,7 @@ class DaysVersionsTests(SpecTest):
                              token=FEED), 422, "validation_failed")
         # every state-changing request needs a day
         self.err(self.s.post("/plans", {"slots": 0}, token=OPS), 422, "validation_failed")
+        self.advisory("A1", "libz", [{"introduced": None, "fixed": None}], day=1)
         self.err(self.s.post("/advisories/A1/exploited", {}, token=FEED),
                  422, "validation_failed")
 
@@ -183,7 +184,7 @@ class DaysVersionsTests(SpecTest):
             self.err(self.s.post("/advisories", {
                 "advisory_id": bad_id, "package": "libz",
                 "ranges": [{"introduced": None, "fixed": None}],
-                "severity": 1, "likelihood": 0, "day": 0}, token=FEED),
+                "severity": 1, "likelihood": 0, "day": 0}, token="f"),
                 422, "validation_failed")
 
     def test_s1_r121_string_order_names_and_ids(self):
@@ -229,9 +230,10 @@ class DaysVersionsTests(SpecTest):
                 if not newer:
                     continue
                 cut = rng.choice(newer)
-                lo = [v for v in sorted((v for p, v in released if p == package), key=ver_tuple)
-                      if v <= cut]
-                ranges = [{"introduced": lo[0] if lo else None, "fixed": cut}]
+                earlier = [v for v in sorted((v for p, v in released if p == package), key=ver_tuple)
+                           if ver_tuple(v) < ver_tuple(cut)]
+                intro = rng.choice(earlier) if earlier else None
+                ranges = [{"introduced": intro, "fixed": cut}]
                 self.advisory("A-" + package, package, ranges,
                               severity=rng.randint(0, 100), likelihood=0, day=0)
                 advisories[package] = (ranges, current)

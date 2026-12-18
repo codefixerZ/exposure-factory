@@ -375,6 +375,7 @@ class ContractAuthTests(SpecTest):
         self.release("libz", "1.2.0", day=0)
         self.advisory("A1", "libz", [{"introduced": "1.0.0", "fixed": "1.2.0"}], severity=75, day=0)
         self.scan("d1", [{"package": "libz", "version": "1.0.0"}], day=0)
+        self.raise_day(5)
         summary_before = self.summary()
         dep_before = self.deployment("d1")
         self.s.kill_restart()

@@ -24,7 +24,7 @@ class RetriesStateTests(SpecTest):
                                                    "day": 0}, token=FEED,
                                      key="k" * 200).status, 201)
         # endpoints that exist after state is created also enforce the header
-        self.release("libz", "1.0.0", day=0)
+        self.release("liby", "1.0.0", day=0)
         self.advisory("A1", "libz", [{"introduced": None, "fixed": None}], day=0)
         for path, body, token in (
             ("/advisories/A1/exploited", {"day": 0}, FEED),
@@ -149,8 +149,8 @@ class RetriesStateTests(SpecTest):
         self.scan("d1", [{"package": "libz", "version": "1.0.0"}], day=1)
         self.change("d1", day=2, criticality=5, windows=[0, 2])
         self.plan(3, 2)
-        self.rotate({"team_id": "t1", "token": "team1-after-export", "day": 4})
-        self.flag("A1", day=5)
+        self.rotate({"team_id": "t1", "token": "team1-after-export", "day": 3})
+        self.flag("A1", day=3)
         exported = self.s.export()
         self.assertEqual(exported.status, 200)
         doc = exported.json()
@@ -161,10 +161,10 @@ class RetriesStateTests(SpecTest):
         imported = self.s.import_doc(doc)
         self.assertEqual(imported.status, 204)
         # after import, the service behaves as the exporting one would have
-        self.assertEqual(self.summary()["day"], 5)
+        self.assertEqual(self.summary()["day"], 3)
         self.assertEqual(len(self.exposure_list()), 1)
         self.assertEqual(self.deployment("d1", token="team1-after-export")["criticality"], 5)
-        self.assertEqual(self.advisory_get("A1")["exploited_day"], 5)
+        self.assertEqual(self.advisory_get("A1")["exploited_day"], 3)
         # plans, tokens and idempotency responses survive
         self.err(self.s.post("/plans", {"day": 3, "slots": 2}, token=OPS),
                  409, "already_planned")

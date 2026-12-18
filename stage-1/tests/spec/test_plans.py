@@ -1,6 +1,8 @@
 import random
 
-from spec_support import FEED, OPS, SCANNER, TEAM1, TEAM2, SpecTest, new_key
+from spec_support import (
+    FEED, OPS, SCANNER, TEAM1, TEAM2, SpecTest, new_key, standard_reset_body,
+)
 
 
 def ver_tuple(version: str):
@@ -17,6 +19,7 @@ class PlansTests(SpecTest):
         self.err(self.s.post("/plans", {"day": 8, "slots": 0, "extra": 1}, token=OPS),
                  422, "validation_failed")
         # plan changes nothing a deployment runs
+        self.assertEqual(self.s.reset(standard_reset_body()).status, 204)
         self.release("libz", "1.0.0", day=0)
         self.release("libz", "1.2.0", day=0)
         self.advisory("A1", "libz", [{"introduced": "1.0.0", "fixed": "1.2.0"}], day=0)
