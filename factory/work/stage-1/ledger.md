@@ -13,18 +13,18 @@ Status: open | handed | done | reviewed | rejected | accepted
 | R5 | 1. Scope | A security feed publishes releases and advisories, a scanner reports what each deployment runs, and operations asks each day for a patch plan. | 1-core | builder-a | open |  |
 | R6 | 1. Scope | 1. What a deployment runs is what its latest scan reported. Nothing else changes it. | 1-core | builder-a | open |  |
 | R7 | 1. Scope | 2. A deployment is exposed to an advisory exactly while it runs the advisory's package at a version inside one of the advisory's ranges. | 1-core | builder-a | open |  |
-| R8 | 1. Scope | 3. A plan upgrades only deployments whose windows include the plan's day, only packages the deployment runs, and only to a released version newer than the one it runs. It makes at most `slots` upgrades and at most one per deployment and package. | 1-planner | optimiser | open |  |
-| R9 | 1. Scope | 4. A plan makes fewer than `slots` upgrades only when no further upgrade allowed by 3 would close an open exposure. | 1-planner | optimiser | open |  |
+| R8 | 1. Scope | 3. A plan upgrades only deployments whose windows include the plan's day, only packages the deployment runs, and only to a released version newer than the one it runs. It makes at most `slots` upgrades and at most one per deployment and package. | 1-planner | optimiser | reviewed | 9e999d7cf0a1a05f951fa7c3ba401465a07545e0; default improved; 9 unit tests passed |
+| R9 | 1. Scope | 4. A plan makes fewer than `slots` upgrades only when no further upgrade allowed by 3 would close an open exposure. | 1-planner | optimiser | reviewed | 9e999d7cf0a1a05f951fa7c3ba401465a07545e0; default improved; 9 unit tests passed |
 | R10 | 1. Scope | 5. An exposure's fix-by day is set when the exposure opens and never changes. | 1-core | builder-a | open |  |
-| R11 | 2. Delivery and deployment | Deliver an HTTP service, a `Dockerfile` and a `RUN.md` with a command that builds and starts the service without manual setup. | 1-http | builder-b | open |  |
-| R12 | 2. Delivery and deployment | The submitted `Dockerfile` is built, the resulting image is started with `-e PORT=<port>` and a port mapping, and only its HTTP behaviour is exercised. | 1-http | builder-b | open |  |
-| R13 | Resource limits | CPU \| 1-http | builder-b |  | open |  |
-| R14 | Resource limits | Memory \| 1-http | builder-b |  | open |  |
-| R15 | Resource limits | Start to first healthy response \| 1-http | builder-b |  | open |  |
-| R16 | Resource limits | Concurrent requests \| 1-http | builder-b |  | open |  |
-| R17 | Resource limits | Data volume \| 1-http | builder-b |  | open |  |
-| R18 | Resource limits | Per-request timeout \| 1-http | builder-b |  | open |  |
-| R19 | Resource limits | Outbound network \| 1-http | builder-b |  | open |  |
+| R11 | 2. Delivery and deployment | Deliver an HTTP service, a `Dockerfile` and a `RUN.md` with a command that builds and starts the service without manual setup. | 1-http | builder-b | reviewed | 3f00dd61697525007f6e6d79334a936e0025d0cd; clean-copy test_http 43 passed |
+| R12 | 2. Delivery and deployment | The submitted `Dockerfile` is built, the resulting image is started with `-e PORT=<port>` and a port mapping, and only its HTTP behaviour is exercised. | 1-http | builder-b | reviewed | 3f00dd61697525007f6e6d79334a936e0025d0cd; clean-copy test_http 43 passed |
+| R13 | Resource limits | CPU \| 1-http | builder-b | reviewed | 3f00dd61697525007f6e6d79334a936e0025d0cd; clean-copy test_http 43 passed |  |
+| R14 | Resource limits | Memory \| 1-http | builder-b | reviewed | 3f00dd61697525007f6e6d79334a936e0025d0cd; clean-copy test_http 43 passed |  |
+| R15 | Resource limits | Start to first healthy response \| 1-http | builder-b | reviewed | 3f00dd61697525007f6e6d79334a936e0025d0cd; clean-copy test_http 43 passed |  |
+| R16 | Resource limits | Concurrent requests \| 1-http | builder-b | reviewed | 3f00dd61697525007f6e6d79334a936e0025d0cd; clean-copy test_http 43 passed |  |
+| R17 | Resource limits | Data volume \| 1-http | builder-b | reviewed | 3f00dd61697525007f6e6d79334a936e0025d0cd; clean-copy test_http 43 passed |  |
+| R18 | Resource limits | Per-request timeout \| 1-http | builder-b | reviewed | 3f00dd61697525007f6e6d79334a936e0025d0cd; clean-copy test_http 43 passed |  |
+| R19 | Resource limits | Outbound network \| 1-http | builder-b | reviewed | 3f00dd61697525007f6e6d79334a936e0025d0cd; clean-copy test_http 43 passed |  |
 | R20 | Resource limits | State survives a restart of the container, including one that gives the process no chance to shut down: every response the service has sent stays true after it. | 1-core | builder-a | open |  |
 | R21 | 3. Days and versions | **Days.** Every request that changes state carries `day`, an integer 0 or more. | 1-core | builder-a | open |  |
 | R22 | 3. Days and versions | The service takes the day from the request and never from its own clock. | 1-core | builder-a | open |  |
@@ -39,7 +39,7 @@ Status: open | handed | done | reviewed | rejected | accepted
 | R31 | 3. Days and versions | When both are versions, `introduced` is older than `fixed`. | 1-core | builder-a | open |  |
 | R32 | 3. Days and versions | **Names.** A package name matches `^[a-z0-9][a-z0-9-]{0,63}$`. | 1-core | builder-a | open |  |
 | R33 | 3. Days and versions | Ids (`team_id`, `deployment_id`, `advisory_id`) match `^[A-Za-z0-9_.:-]{1,64}$`. | 1-core | builder-a | open |  |
-| R34 | 4. Runtime contract | `GET /health` returns `200` once the service is ready. | 1-http | builder-b | open |  |
+| R34 | 4. Runtime contract | `GET /health` returns `200` once the service is ready. | 1-http | builder-b | reviewed | 3f00dd61697525007f6e6d79334a936e0025d0cd; clean-copy test_http 43 passed |
 | R35 | 4. Runtime contract | Errors are `{"error": {"code": "<code>", "message": "<text>"}}` with the status given in this document. A malformed body, a missing field, a wrong type or a value out of range is `422 validation_failed`. A request body, or an object inside it, with a field that is not named for it is `422 validation_failed`. An unknown id in a path is `404 not_found`. | 1-core | builder-a | open |  |
 | R36 | 4. Runtime contract | A request is checked in this order, and the first failure is the response: the token, what the caller may do, the ids in the path, the body, a repeated key (§12), `stale_time` (§3), then the state the request needs. | 1-core | builder-a | open |  |
 | R37 | 4. Runtime contract | `POST /_test/reset` replaces all state with the body below and returns `204`. An invalid body is `422 validation_failed` and changes nothing. | 1-core | builder-a | open |  |
@@ -93,9 +93,9 @@ Status: open | handed | done | reviewed | rejected | accepted
 | R85 | 9. Exposures | A `limit` outside its range or an `after` that is not two ids joined by `/` is `422 validation_failed`. | 1-core | builder-a | open |  |
 | R86 | 10. Plans | Code block: POST /plans ops ; {"day": 7, "slots": 12} ; → 201 {"plan": {"day": 7, "slots": 12, ; "upgrades": [{"deployment_id": "d1", "package": "libz", "version": "1.2.0"}]}} | 1-core | builder-a | open |  |
 | R87 | 10. Plans | `slots` is an integer from 0 to 1,000. | 1-core | builder-a | open |  |
-| R88 | 10. Plans | The plan follows rules 3 and 4 of §1. | 1-planner | optimiser | open |  |
+| R88 | 10. Plans | The plan follows rules 3 and 4 of §1. | 1-planner | optimiser | reviewed | 9e999d7cf0a1a05f951fa7c3ba401465a07545e0; default improved; 9 unit tests passed |
 | R89 | 10. Plans | There is one plan per day: asking for a plan for a day that already has one is `409 already_planned`. | 1-core | builder-a | open |  |
-| R90 | 10. Plans | An upgrade closes an exposure when the advisory's ranges do not contain the upgrade's version. | 1-planner | optimiser | open |  |
+| R90 | 10. Plans | An upgrade closes an exposure when the advisory's ranges do not contain the upgrade's version. | 1-planner | optimiser | reviewed | 9e999d7cf0a1a05f951fa7c3ba401465a07545e0; default improved; 9 unit tests passed |
 | R91 | 10. Plans | A plan changes nothing a deployment runs (§1, rule 1). | 1-core | builder-a | open |  |
 | R92 | 10. Plans | Each deployment's team carries out the plan's upgrades for it on the plan's day, and the scanner reports the result (§8). | 1-core | builder-a | open |  |
 | R93 | 11. Risk and the quarter's loss | An open exposure's **weight** on day `d` is | 1-core | builder-a | open |  |
@@ -113,19 +113,19 @@ Status: open | handed | done | reviewed | rejected | accepted
 | R105 | 13. State transfer | `GET /_test/export` returns a JSON document from which `POST /_test/import` restores the service: the teams, deployments and tokens of the reset, every release, advisory, scan, change, new token, exposure and plan, the highest accepted `day`, and the completed responses of §12. | 1-core | builder-a | open |  |
 | R106 | 13. State transfer | A successful import returns `204`. | 1-core | builder-a | open |  |
 | R107 | 13. State transfer | An import of a document the service did not produce is `422 validation_failed` and changes nothing. | 1-core | builder-a | open |  |
-| R108 | 14. A starting policy | > For a plan, list each open exposure on a deployment whose windows include the plan's day > and which some released version newer than the one the deployment runs would close. | 1-planner | optimiser | open |  |
-| R109 | 14. A starting policy | Rank > them by weight on that day, highest first; on a tie, the lower `deployment_id`, then the > lower `advisory_id`. | 1-planner | optimiser | open |  |
-| R110 | 14. A starting policy | Take them in order: if the plan has no upgrade yet for that > deployment and package, add one to the oldest released version newer than the one the > deployment runs that lies outside every range of that advisory. | 1-planner | optimiser | open |  |
-| R111 | 14. A starting policy | Stop when the plan has > `slots` upgrades or the list ends. | 1-planner | optimiser | open |  |
-| R112 | 14. A starting policy | How well a quarter went is its loss (§11). | 1-planner | optimiser | open |  |
+| R108 | 14. A starting policy | > For a plan, list each open exposure on a deployment whose windows include the plan's day > and which some released version newer than the one the deployment runs would close. | 1-planner | optimiser | reviewed | 9e999d7cf0a1a05f951fa7c3ba401465a07545e0; default improved; 9 unit tests passed |
+| R109 | 14. A starting policy | Rank > them by weight on that day, highest first; on a tie, the lower `deployment_id`, then the > lower `advisory_id`. | 1-planner | optimiser | reviewed | 9e999d7cf0a1a05f951fa7c3ba401465a07545e0; default improved; 9 unit tests passed |
+| R110 | 14. A starting policy | Take them in order: if the plan has no upgrade yet for that > deployment and package, add one to the oldest released version newer than the one the > deployment runs that lies outside every range of that advisory. | 1-planner | optimiser | reviewed | 9e999d7cf0a1a05f951fa7c3ba401465a07545e0; default improved; 9 unit tests passed |
+| R111 | 14. A starting policy | Stop when the plan has > `slots` upgrades or the list ends. | 1-planner | optimiser | reviewed | 9e999d7cf0a1a05f951fa7c3ba401465a07545e0; default improved; 9 unit tests passed |
+| R112 | 14. A starting policy | How well a quarter went is its loss (§11). | 1-planner | optimiser | reviewed | 9e999d7cf0a1a05f951fa7c3ba401465a07545e0; default improved; 9 unit tests passed |
 | R113 | 1. Scope | Which upgrades go on the plan is the service's decision. | 1-core | builder-a | open |  |
 | R114 | 1. Scope | The following apply to all operations, including concurrent requests and retries: | 1-core | builder-a | open |  |
 | R115 | 1. Scope | Days are integers and all arithmetic is exact. | 1-core | builder-a | open |  |
 | R116 | 1. Scope | Vulnerability scanning, exploit detection, installing software and notifying people are out of scope. | 1-core | builder-a | open |  |
 | R117 | 1. Scope | Teams and deployments all exist before they can be referenced. | 1-core | builder-a | open |  |
-| R118 | 2. Delivery and deployment | Language, framework and storage are unrestricted. | 1-http | builder-b | open |  |
-| R119 | 2. Delivery and deployment | Runtime networking has no outbound access. | 1-http | builder-b | open |  |
-| R120 | Resource limits | Disk \| 1-http | builder-b |  | open |  |
+| R118 | 2. Delivery and deployment | Language, framework and storage are unrestricted. | 1-http | builder-b | reviewed | 3f00dd61697525007f6e6d79334a936e0025d0cd; clean-copy test_http 43 passed |
+| R119 | 2. Delivery and deployment | Runtime networking has no outbound access. | 1-http | builder-b | reviewed | 3f00dd61697525007f6e6d79334a936e0025d0cd; clean-copy test_http 43 passed |
+| R120 | Resource limits | Disk \| 1-http | builder-b | reviewed | 3f00dd61697525007f6e6d79334a936e0025d0cd; clean-copy test_http 43 passed |  |
 | R121 | 3. Days and versions | Wherever names or ids give an order, they compare as strings, character by character. | 1-core | builder-a | open |  |
 | R122 | 4. Runtime contract | Ids and tokens are unique non-empty strings. | 1-core | builder-a | open |  |
 | R123 | 5. Callers | feed \| 1-core | builder-a |  | open |  |
@@ -139,7 +139,7 @@ Status: open | handed | done | reviewed | rejected | accepted
 | R131 | 8. Deployments and scans | The scanner reports a deployment on the first day it sees a change in what it runs. | 1-core | builder-a | open |  |
 | R132 | 8. Deployments and scans | What runs changes when a team carries out an upgrade from a plan, and when a team deploys on its own. | 1-core | builder-a | open |  |
 | R133 | 9. Exposures | An exposure that closes and later holds again is a new exposure. | 1-core | builder-a | open |  |
-| R134 | 11. Risk and the quarter's loss | A quarter's **loss** is the sum, over its days, of the weights of the exposures that hold once that day's plan has been carried out. | 1-planner | optimiser | open |  |
+| R134 | 11. Risk and the quarter's loss | A quarter's **loss** is the sum, over its days, of the weights of the exposures that hold once that day's plan has been carried out. | 1-planner | optimiser | reviewed | 9e999d7cf0a1a05f951fa7c3ba401465a07545e0; default improved; 9 unit tests passed |
 | R135 | 12. Retries | Keys are scoped to the caller, not to its token: a caller keeps its keys when it gets a new token. | 1-core | builder-a | open |  |
 | R136 | 12. Retries | That includes a first response that was a refusal. | 1-core | builder-a | open |  |
 | R137 | 13. State transfer | After an import, the service behaves as the exporting one would have. | 1-core | builder-a | open |  |
