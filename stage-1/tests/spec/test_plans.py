@@ -225,7 +225,7 @@ class PlansTests(SpecTest):
             slots = rng.choice([0, 1, 2, 3, 6, 10])
             day = rng.choice(range(0, 14))
             resp = self.s.post("/plans", {"day": day, "slots": slots}, token=OPS)
-            self.assertEqual(resp.status, 201, resp.text[:300])
+            self.assertEqual(resp.status, 201, resp.text()[:300])
             upgrades = resp.json()["plan"]["upgrades"]
             self.assertEqual(resp.json()["plan"]["day"], day)
             self.assertEqual(resp.json()["plan"]["slots"], slots)

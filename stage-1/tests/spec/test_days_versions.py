@@ -173,7 +173,7 @@ class DaysVersionsTests(SpecTest):
                 "advisory_id": tid, "package": "libz",
                 "ranges": [{"introduced": None, "fixed": None}],
                 "severity": 1, "likelihood": 0, "day": 0}, token="f")
-            self.assertEqual(r.status, 201, r.text[:300])
+            self.assertEqual(r.status, 201, r.text()[:300])
             self.assertEqual(self.s.get(f"/advisories/{tid}", token="o").status, 200)
         for bad_id in ("", "a b", "a/b", "a@b", "a" * 65, "é", "a\n"):
             body = {
@@ -243,7 +243,7 @@ class DaysVersionsTests(SpecTest):
             slots = rng.choice([0, 1, 1, 2, 5])
             plan_day = rng.choice([0, 1, 2, 3, 4, 5, 6])
             resp = self.s.post("/plans", {"day": plan_day, "slots": slots}, token=OPS)
-            self.assertEqual(resp.status, 201, resp.text[:300])
+            self.assertEqual(resp.status, 201, resp.text()[:300])
             upgrades = resp.json()["plan"]["upgrades"]
             self.assertLessEqual(len(upgrades), slots)
             pairs = [(u["deployment_id"], u["package"]) for u in upgrades]

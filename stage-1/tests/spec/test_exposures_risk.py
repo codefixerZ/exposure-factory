@@ -142,7 +142,7 @@ class ExposuresRiskTests(SpecTest):
 
         def pairs(query):
             r = self.exposures(query=query)
-            self.assertEqual(r.status, 200, r.text[:300])
+            self.assertEqual(r.status, 200, r.text()[:300])
             j = r.json()
             return [(e["deployment_id"], e["advisory_id"]) for e in j["exposures"]], j["has_more"]
 
