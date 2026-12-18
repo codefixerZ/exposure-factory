@@ -1,0 +1,13 @@
+diff --git a/stage-1/core.py b/stage-1/core.py
+index 6ddc1e3..8eded3a 100644
+--- a/stage-1/core.py
++++ b/stage-1/core.py
+@@ -290,7 +290,7 @@ def _in_range(version: str, one: dict) -> bool:
+     fixed = one.get("fixed")
+     if introduced is not None and value < version_tuple(introduced):
+         return False
+-    if fixed is not None and value >= version_tuple(fixed):
++    if fixed is not None and value > version_tuple(fixed):
+         return False
+     return True
+ 

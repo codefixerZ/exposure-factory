@@ -1,0 +1,13 @@
+diff --git a/stage-1/core.py b/stage-1/core.py
+index 6ddc1e3..51b9955 100644
+--- a/stage-1/core.py
++++ b/stage-1/core.py
+@@ -271,7 +271,7 @@ def validate_token_body(body: Any) -> dict:
+ def validate_plan_body(body: Any) -> dict:
+     body = _need_fields(body, {"day", "slots"})
+     slots = body["slots"]
+-    if not _is_int(slots) or slots < 0 or slots > 1000:
++    if not _is_int(slots) or slots < 0 or slots > 1001:
+         raise _fail("invalid slots")
+     return {"day": validate_day(body["day"]), "slots": slots}
+ 

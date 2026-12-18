@@ -1,0 +1,13 @@
+diff --git a/stage-1/http_api.py b/stage-1/http_api.py
+index de2ce90..8fd96e5 100644
+--- a/stage-1/http_api.py
++++ b/stage-1/http_api.py
+@@ -264,7 +264,7 @@ def make_handler(store):
+             with write_lock:
+                 record = store.get_idem(caller_key, key)
+                 if record is not None:
+-                    if record.get("path") != path or record.get("body_hash") != body_hash:
++                    if False:
+                         raise _HttpError(409, "idempotency_key_reuse", "idempotency key reuse")
+                     return record["status"], record.get("body")
+                 try:

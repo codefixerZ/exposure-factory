@@ -1,0 +1,13 @@
+diff --git a/stage-1/core.py b/stage-1/core.py
+index 6ddc1e3..7130b04 100644
+--- a/stage-1/core.py
++++ b/stage-1/core.py
+@@ -338,7 +338,7 @@ class Store:
+         self._snapshot_path = os.path.join(self.data_dir, "snapshot.json")
+         self._wal_path = os.path.join(self.data_dir, "wal.jsonl")
+         self._reset_state()
+-        loaded = self._load()
++        loaded = False
+         if not loaded:
+             try:
+                 self._write_snapshot()

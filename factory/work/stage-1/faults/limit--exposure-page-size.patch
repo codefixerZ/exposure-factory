@@ -1,0 +1,26 @@
+diff --git a/stage-1/core.py b/stage-1/core.py
+index 6ddc1e3..5e23d7c 100644
+--- a/stage-1/core.py
++++ b/stage-1/core.py
+@@ -1025,7 +1025,7 @@ class Store:
+ 
+     def list_exposures(self, caller: dict | None, deployment_id: str | None = None,
+                        limit: int = 100, after: str | None = None) -> dict:
+-        if not _is_int(limit) or limit < 1 or limit > 500:
++        if not _is_int(limit) or limit < 1 or limit > 501:
+             raise ApiError(422, "validation_failed", "invalid limit")
+         after_key = None
+         if after is not None:
+diff --git a/stage-1/http_api.py b/stage-1/http_api.py
+index de2ce90..ed28724 100644
+--- a/stage-1/http_api.py
++++ b/stage-1/http_api.py
+@@ -244,7 +244,7 @@ def make_handler(store):
+                 if not _DIGITS_RE.fullmatch(text):
+                     raise _HttpError(422, "validation_failed", "invalid limit")
+                 limit = int(text)
+-                if limit < 1 or limit > 500:
++                if limit < 1 or limit > 501:
+                     raise _HttpError(422, "validation_failed", "invalid limit")
+             after = None
+             if "after" in params:

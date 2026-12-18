@@ -1,0 +1,68 @@
+diff --git a/stage-1/app.py b/stage-1/app.py
+index 12f1166..b48e64e 100644
+--- a/stage-1/app.py
++++ b/stage-1/app.py
+@@ -1,48 +1,23 @@
+-"""Entry point for the stage-1 Exposure HTTP service.
+-
+-Binds ``0.0.0.0:$PORT`` (default 8080) with a threaded HTTP server and keeps
+-state under ``$DATA_DIR`` (default ``/app/data``).
+-"""
+-from __future__ import annotations
+-
+ import os
+-import signal
+-import sys
+-from http.server import ThreadingHTTPServer
+-
+-try:
+-    from .core import Store
+-    from .http_api import make_handler
+-except ImportError:  # pragma: no cover - container runs this file as a script
+-    from core import Store
+-    from http_api import make_handler
+-
+-
+-class ExposureServer(ThreadingHTTPServer):
+-    daemon_threads = True
+-    allow_reuse_address = True
+-    request_queue_size = 128
++from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ 
+ 
+-def main() -> int:
+-    port = int(os.environ.get("PORT", "8080"))
+-    data_dir = os.environ.get("DATA_DIR") or "/app/data"
+-    store = Store(data_dir)
+-    server = ExposureServer(("0.0.0.0", port), make_handler(store))
++class Handler(BaseHTTPRequestHandler):
++    def _any(self):
++        length = int(self.headers.get("Content-Length") or 0)
++        if length:
++            self.rfile.read(length)
++        body = b"{}"
++        self.send_response(200)
++        self.send_header("Content-Type", "application/json")
++        self.send_header("Content-Length", str(len(body)))
++        self.end_headers()
++        self.wfile.write(body)
+ 
+-    def _stop(_signum, _frame):
+-        raise SystemExit(0)
++    do_GET = do_POST = _any
+ 
+-    signal.signal(signal.SIGTERM, _stop)
+-    signal.signal(signal.SIGINT, _stop)
+-    try:
+-        server.serve_forever(poll_interval=0.1)
+-    except (KeyboardInterrupt, SystemExit):
++    def log_message(self, *args):
+         pass
+-    finally:
+-        server.server_close()
+-    return 0
+ 
+ 
+-if __name__ == "__main__":
+-    sys.exit(main())
++ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", "8080"))), Handler).serve_forever()

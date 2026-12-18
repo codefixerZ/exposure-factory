@@ -1,0 +1,13 @@
+diff --git a/stage-1/core.py b/stage-1/core.py
+index 6ddc1e3..a8f28c5 100644
+--- a/stage-1/core.py
++++ b/stage-1/core.py
+@@ -191,7 +191,7 @@ def validate_advisory_body(body: Any) -> dict:
+     body = _need_fields(body, {"advisory_id", "package", "ranges", "severity", "likelihood", "day"})
+     severity = body["severity"]
+     likelihood = body["likelihood"]
+-    if not _is_int(severity) or severity < 0 or severity > 100:
++    if not _is_int(severity) or severity < 0 or severity > 101:
+         raise _fail("invalid severity")
+     if not _is_int(likelihood) or likelihood < 0 or likelihood > 1000:
+         raise _fail("invalid likelihood")

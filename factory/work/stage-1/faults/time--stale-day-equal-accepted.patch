@@ -1,0 +1,13 @@
+diff --git a/stage-1/core.py b/stage-1/core.py
+index 6ddc1e3..6fb7368 100644
+--- a/stage-1/core.py
++++ b/stage-1/core.py
+@@ -1191,7 +1191,7 @@ class Store:
+ 
+     # -- common checks -----------------------------------------------------
+     def _stale(self, day: int) -> None:
+-        if day < self.highest_day:
++        if day <= self.highest_day:
+             raise ApiError(409, "stale_time", "stale day")
+ 
+     def _commit(self, op: str, payload: dict) -> None:

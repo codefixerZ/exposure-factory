@@ -1,0 +1,15 @@
+diff --git a/stage-1/core.py b/stage-1/core.py
+index 6ddc1e3..05f965d 100644
+--- a/stage-1/core.py
++++ b/stage-1/core.py
+@@ -1005,8 +1005,8 @@ class Store:
+ 
+     # -- exposure bookkeeping ----------------------------------------------
+     def _open_items(self):
+-        for deployment_id in sorted(self.exposures):
+-            for advisory_id in sorted(self.exposures[deployment_id]):
++        for deployment_id in sorted(self.exposures, reverse=True):
++            for advisory_id in sorted(self.exposures[deployment_id], reverse=True):
+                 yield (deployment_id, advisory_id), self.exposures[deployment_id][advisory_id]
+ 
+     def _exposure_view(self, key: tuple[str, str], row: dict) -> dict:

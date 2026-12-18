@@ -1,0 +1,13 @@
+diff --git a/stage-1/core.py b/stage-1/core.py
+index 6ddc1e3..8b08d97 100644
+--- a/stage-1/core.py
++++ b/stage-1/core.py
+@@ -300,7 +300,7 @@ def _covered(version: str, ranges: list[dict]) -> bool:
+ 
+ 
+ def _fix_by_offset(severity: int) -> int:
+-    if severity >= 90:
++    if severity > 90:
+         return 7
+     if severity >= 70:
+         return 30

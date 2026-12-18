@@ -1,0 +1,13 @@
+diff --git a/stage-1/core.py b/stage-1/core.py
+index 6ddc1e3..c74b473 100644
+--- a/stage-1/core.py
++++ b/stage-1/core.py
+@@ -1272,7 +1272,7 @@ class Store:
+             team_id = data.get("team_id")
+             if kind == "team":
+                 if team_id not in self.teams:
+-                    raise ApiError(404, "not_found", "unknown team")
++                    raise ApiError(422, "validation_failed", "unknown team")
+                 old_token = self.teams[team_id]["token"]
+             else:
+                 old_token = None

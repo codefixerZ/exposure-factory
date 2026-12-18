@@ -1,0 +1,13 @@
+diff --git a/stage-1/core.py b/stage-1/core.py
+index 6ddc1e3..be5e0ef 100644
+--- a/stage-1/core.py
++++ b/stage-1/core.py
+@@ -979,7 +979,7 @@ class Store:
+         row = self.deployments_data.get(deployment_id)
+         if row is None:
+             return False
+-        return (day % 7) in row["windows"]
++        return (day % 8) in row["windows"]
+ 
+     def exposure_weight(self, exposure_row: dict, day: int) -> int:
+         with self._lock:
