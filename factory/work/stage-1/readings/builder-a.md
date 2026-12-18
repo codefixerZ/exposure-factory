@@ -25,7 +25,7 @@ Format: `V<k>.<i> | op | number | unit | what it applies to`. Written from the s
 | V39.2 | <= | 5 | - | criticality maximum |
 | V40.1 | >= | 0 | - | windows value minimum |
 | V40.2 | <= | 6 | - | windows value maximum |
-| V42.1 | = | 0 | - | highest accepted day after reset |
+| V42.1 | = | 0 | day | highest accepted day after a reset |
 | V48.1 | - | - | - | token example day |
 | V48.2 | = | 200 | status | successful POST /tokens response status |
 | V48.3 | - | - | - | token example day |
