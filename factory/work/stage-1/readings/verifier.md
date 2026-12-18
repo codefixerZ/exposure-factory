@@ -1,14 +1,14 @@
 # Verifier readings of numbers in stage 1 (values.md)
 
-Format: `V<k>.<i> | op | number | unit | what it applies to`. `-` in the op column means the number is illustrative or a cross-reference, not a rule.
+Format: `V<k>.<i> | op | number | unit | what it applies to`. `-` in the op column means the number is illustrative or a cross-reference, not a rule; `-` in the unit column means dimensionless.
 
 | V | op | number | unit | applies to |
 |---|---|---|---|---|
 | V9.1 | - | - | - | cross-reference to rule 3 |
 | V13.1 | <= | 2 | vCPU | CPU limit for the service |
 | V14.1 | <= | 3 | GiB | memory limit for the service |
-| V15.1 | <= | 60 | s | container start to first healthy response |
-| V16.1 | <= | 50 | in flight | concurrent requests |
+| V15.1 | <= | 60 | seconds | container start to first healthy response |
+| V16.1 | <= | 50 | requests in flight | concurrent requests |
 | V17.1 | <= | 20 | teams | data volume |
 | V17.2 | <= | 300 | deployments | data volume |
 | V17.3 | <= | 100 | packages | data volume |
@@ -16,16 +16,16 @@ Format: `V<k>.<i> | op | number | unit | what it applies to`. `-` in the op colu
 | V17.5 | <= | 600 | advisories | data volume |
 | V17.6 | <= | 30 | packages per deployment | data volume |
 | V17.7 | <= | 180 | days | data volume |
-| V18.1 | <= | 1 | s | per-request timeout, general |
-| V18.2 | <= | 10 | s | per-request timeout for POST /_test/reset and POST /_test/import |
-| V21.1 | >= | 0 | day | every state-changing request's day integer |
-| V25.1 | = | 7 | days | modulus used to decide whether a day is in deployment windows |
-| V26.1 | = | 3 | components | version has three non-negative integer components |
+| V18.1 | <= | 1 | seconds | per-request timeout, general |
+| V18.2 | <= | 10 | seconds | per-request timeout for POST /_test/reset and POST /_test/import |
+| V21.1 | >= | 0 | integer day | every state-changing request carries day, integer 0 or more |
+| V25.1 | = | 7 | modulus | d mod 7 in deployment windows |
+| V26.1 | = | 3 | integer | version has three non-negative integer components |
 | V26.2 | <= | 9 | digits | digits per version component |
 | V26.3 | - | - | - | no leading zero in a version component |
 | V26.4 | >= | 0 | component | 0 itself is allowed as a version component |
-| V32.1 | - | - | - | package-name regex character class |
-| V32.2 | - | - | - | package-name regex character class |
+| V32.1 | - | - | - | package-name regex first character class |
+| V32.2 | - | - | - | package-name regex later character class |
 | V32.3 | >= | 0 | characters | package name characters after the first |
 | V32.4 | <= | 63 | characters | package name characters after the first |
 | V33.1 | >= | 1 | characters | id length minimum |
@@ -82,18 +82,18 @@ Format: `V<k>.<i> | op | number | unit | what it applies to`. `-` in the op colu
 | V76.1 | - | - | - | exposure example opened_day |
 | V76.2 | - | - | - | exposure example fix_by |
 | V78.1 | = | 7 | days | fix_by offset for severity 90 or more |
-| V78.2 | >= | 90 | - | severity threshold 90 or more |
+| V78.2 | >= | 90 | severity | severity threshold 90 or more |
 | V78.3 | = | 30 | days | fix_by offset for severity 70 to 89 |
-| V78.4 | >= | 70 | - | severity threshold 70 to 89 minimum |
-| V78.5 | <= | 89 | - | severity threshold 70 to 89 maximum |
+| V78.4 | >= | 70 | severity | severity threshold 70 to 89 minimum |
+| V78.5 | <= | 89 | severity | severity threshold 70 to 89 maximum |
 | V78.6 | = | 90 | days | fix_by offset for severity 40 to 69 |
-| V78.7 | >= | 40 | - | severity threshold 40 to 69 minimum |
-| V78.8 | <= | 69 | - | severity threshold 40 to 69 maximum |
+| V78.7 | >= | 40 | severity | severity threshold 40 to 69 minimum |
+| V78.8 | <= | 69 | severity | severity threshold 40 to 69 maximum |
 | V78.9 | = | 180 | days | fix_by offset for severity below 40 |
-| V78.10 | < | 40 | - | severity threshold below 40 |
-| V83.1 | >= | 1 | - | GET /exposures limit minimum |
-| V83.2 | <= | 500 | - | GET /exposures limit maximum |
-| V83.3 | = | 100 | - | GET /exposures default limit |
+| V78.10 | < | 40 | severity | severity threshold below 40 |
+| V83.1 | >= | 1 | limit | GET /exposures limit minimum |
+| V83.2 | <= | 500 | limit | GET /exposures limit maximum |
+| V83.3 | = | 100 | limit | GET /exposures default limit |
 | V85.1 | = | 2 | ids | after is two ids joined by / |
 | V86.1 | - | - | - | plan example day |
 | V86.2 | - | - | - | plan example slots |

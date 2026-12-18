@@ -198,7 +198,20 @@ class ExposuresRiskTests(SpecTest):
                  422, "validation_failed")
 
     # -- risk and summary ---------------------------------------------------
-    def test_s1_r93_r94_r95_r96_r97_r98_r99_weight_and_summary(self):
+    def test_s1_r98_r99_summary_counts(self):
+        self.release("libz", "1.0.0", day=0)
+        self.advisory("A1", "libz", [{"introduced": "1.0.0", "fixed": "1.2.0"}],
+                      severity=40, day=0)
+        self.scan("d1", [{"package": "libz", "version": "1.0.0"}], day=0)
+        summary = self.summary()
+        self.assertEqual(summary["exploited_open"], 0)
+        self.assertEqual(summary["risk"], 3 * 40)
+        self.flag("A1", day=1)
+        summary = self.summary()
+        self.assertEqual(summary["exploited_open"], 1)
+        self.assertEqual(summary["risk"], 3 * 40 * 10)
+
+    def test_s1_r93_r94_r95_r96_r97_weight_and_summary(self):
         self.release("libz", "1.0.0", day=0)
         self.advisory("A1", "libz", [{"introduced": "1.0.0", "fixed": "1.2.0"}],
                       severity=50, day=0)
@@ -214,6 +227,8 @@ class ExposuresRiskTests(SpecTest):
         self.change("d1", day=92, criticality=5)
         self.assertEqual(self.summary(), {"day": 92, "open_exposures": 1, "overdue": 1,
                                           "exploited_open": 1, "risk": 12500})
+        self.assertEqual(self.summary()["exploited_open"], 1)
+        self.assertEqual(self.summary()["open_exposures"], 1)
         # boundary: on fix_by (d == fix_by) there is no overdue x5
         self.s.reset({
             "teams": [{"team_id": "t1", "token": "tok-1"}],
