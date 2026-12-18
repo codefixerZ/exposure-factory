@@ -225,6 +225,10 @@ class ContractAuthTests(SpecTest):
         self.assertEqual(self.change("d1", day=0, criticality=4, token=OPS).status, 200)
         self.assertEqual(self.rotate({"role": "scanner", "token": "scanner-new-1", "day": 0},
                                      token=OPS).status, 200)
+        self.err(self.s.post("/deployments/d1/scans",
+                             {"day": 0, "packages": []}, token=SCANNER), 401, "unauthenticated")
+        self.err(self.s.post("/deployments/d1/changes", {"day": 0, "criticality": 2},
+                             token="scanner-new-1"), 403, "forbidden")
         # forbidden combinations
         self.err(self.s.post("/releases", {"package": "x", "version": "1.0.0", "day": 0},
                              token=OPS), 403, "forbidden")
@@ -234,9 +238,7 @@ class ContractAuthTests(SpecTest):
         self.err(self.s.post("/deployments/d1/scans",
                              {"day": 0, "packages": []}, token=OPS), 403, "forbidden")
         self.err(self.s.post("/plans", {"day": 1, "slots": 0}, token=FEED), 403, "forbidden")
-        self.err(self.s.post("/deployments/d1/changes", {"day": 0, "criticality": 2},
-                             token=SCANNER), 403, "forbidden")
-        self.err(self.s.get("/summary", token=SCANNER), 403, "forbidden")
+        self.err(self.s.get("/summary", token="scanner-new-1"), 403, "forbidden")
         # team reads its own deployment and exposures only
         self.assertEqual(self.s.get("/deployments/d1", token=TEAM1).status, 200)
         self.assertEqual(self.s.get("/exposures", token=TEAM1).status, 200)

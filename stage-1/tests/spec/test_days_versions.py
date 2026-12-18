@@ -106,6 +106,7 @@ class DaysVersionsTests(SpecTest):
     def test_s1_r29_r30_r31_ranges_validation_and_containment(self):
         # both null: every version is inside
         self.release("libz", "0.0.0", day=0)
+        self.release("libz", "0.9.9", day=0)
         self.release("libz", "9.9.9", day=0)
         self.advisory("Aall", "libz", [{"introduced": None, "fixed": None}], day=0)
         self.scan("d1", [{"package": "libz", "version": "9.9.9"}], day=0)
@@ -113,10 +114,10 @@ class DaysVersionsTests(SpecTest):
         # introduced only
         self.advisory("Aint", "libz", [{"introduced": "1.0.0", "fixed": None}], day=0)
         self.scan("d2", [{"package": "libz", "version": "0.9.9"}], day=0)
-        self.assertEqual(self.exposure_list(query="deployment_id=d2"), [])
+        self.assertEqual([e["advisory_id"]
+                          for e in self.exposure_list(query="deployment_id=d2")], ["Aall"])
         # fixed only: version older than fixed
         self.advisory("Afix", "libz", [{"introduced": None, "fixed": "1.0.0"}], day=0)
-        self.release("libz", "0.9.9", day=0)
         self.scan("d2", [{"package": "libz", "version": "0.9.9"}], day=1)
         ids = [e["advisory_id"] for e in self.exposure_list(query="deployment_id=d2")]
         self.assertEqual(sorted(ids), ["Aall", "Afix"])

@@ -26,8 +26,8 @@ class ExposuresRiskTests(SpecTest):
         self.assertEqual(self.exposure_list(), [])
 
     def test_s1_r7_exposure_only_matching_package_and_range(self):
-        self.release("libz", "1.0.0", day=0)
-        self.release("libz", "2.0.0", day=0)
+        for version in ("0.9.0", "1.0.0", "1.1.0", "1.5.0", "2.0.0", "2.1.0"):
+            self.release("libz", version, day=0)
         self.release("other", "1.0.0", day=0)
         self.advisory("A1", "libz", [
             {"introduced": "1.0.0", "fixed": "1.1.0"},
