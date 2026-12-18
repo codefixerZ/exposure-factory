@@ -1,5 +1,5 @@
-Harness: Claude Code
-Model: UNSET
+Harness: Codex
+Model: deepseek-v4.1-flash-1214
 Effort: high
 
 # Builder B
