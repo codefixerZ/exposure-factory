@@ -21,6 +21,7 @@ except ImportError:  # pragma: no cover - container runs this file as a script
 class ExposureServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+    request_queue_size = 128
 
 
 def main() -> int:

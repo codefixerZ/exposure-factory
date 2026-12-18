@@ -43,6 +43,9 @@ except ImportError:
     sys.modules["core"] = _stub
 
 import http_api  # noqa: E402
+import app as app_module  # noqa: E402
+
+ExposureServer = app_module.ExposureServer
 
 
 class FakeApiError(Exception):
@@ -287,7 +290,7 @@ def server(monkeypatch):
     monkeypatch.setattr(http_api, "core", FakeCore)
     store = FakeStore()
     handler = http_api.make_handler(store)
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    srv = ExposureServer(("127.0.0.1", 0), handler)
     srv.daemon_threads = True
     thread = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     thread.start()
@@ -364,6 +367,14 @@ def test_app_module_imports_without_third_party_or_network():
     assert "PORT=8080" in dockerfile
     run_md = (STAGE_DIR / "RUN.md").read_text()
     assert "docker build" in run_md and "docker run" in run_md
+
+
+def test_server_listen_backlog_supports_fifty_in_flight_connections():
+    # Regression: the stdlib default request_queue_size is 5, which makes a
+    # burst of 50 concurrent connections time out under the 1 s limit.
+    assert ExposureServer.request_queue_size >= 64
+    assert ExposureServer.daemon_threads is True
+    assert ExposureServer.allow_reuse_address is True
 
 
 def test_dockerfile_copies_exactly_the_service_modules():
