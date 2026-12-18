@@ -1,4 +1,4 @@
-"""Entry point for the stage-1 Exposure HTTP service.
+"""Entry point for the stage-2 Exposure HTTP service.
 
 Binds ``0.0.0.0:$PORT`` (default 8080) with a threaded HTTP server and keeps
 state under ``$DATA_DIR`` (default ``/app/data``).

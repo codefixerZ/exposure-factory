@@ -1,4 +1,4 @@
-"""HTTP layer for the stage-1 Exposure service.
+"""HTTP layer for the stage-2 Exposure service.
 
 Owns routing, JSON parsing, authentication and permissions, path-id existence
 checks, body validation via ``core.validate_*``, query validation, the
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import pathlib
 import re
 import sys
 import threading
@@ -37,6 +38,15 @@ class _HttpError(Exception):
         self.message = message or code
 
 
+class _HtmlPayload:
+    """Raw HTML response body for the dashboard route."""
+
+    __slots__ = ("body",)
+
+    def __init__(self, body: bytes):
+        self.body = body
+
+
 def _error_body(code: str, message: str | None = None) -> dict:
     return {"error": {"code": code, "message": message or code}}
 
@@ -56,6 +66,7 @@ def _canonical_hash(body) -> str:
 # (method, pattern, allowed caller kinds or None for public routes, route name)
 _ROUTES = (
     ("GET", ("health",), None, "health"),
+    ("GET", ("dashboard",), None, "dashboard"),
     ("GET", ("_test", "export"), None, "export"),
     ("POST", ("_test", "reset"), None, "reset"),
     ("POST", ("_test", "import"), None, "import"),
@@ -69,6 +80,8 @@ _ROUTES = (
     ("GET", ("exposures",), ("ops", "team"), "exposures_list"),
     ("POST", ("tokens",), ("ops",), "token_create"),
     ("POST", ("plans",), ("ops",), "plan_create"),
+    ("POST", ("yanks",), ("feed",), "yank_create"),
+    ("POST", ("freezes",), ("ops", "team"), "freeze_create"),
     ("GET", ("summary",), ("ops",), "summary_get"),
 )
 
@@ -154,12 +167,17 @@ def make_handler(store):
         def _send(self, status: int, payload) -> None:
             if status == 204 or payload is None:
                 body = b""
+                content_type = None
+            elif isinstance(payload, _HtmlPayload):
+                body = payload.body
+                content_type = "text/html; charset=utf-8"
             else:
                 body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+                content_type = "application/json; charset=utf-8"
             try:
                 self.send_response(status)
                 if status != 204:
-                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Content-Type", content_type)
                     self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 if body and self.command != "HEAD":
@@ -228,7 +246,7 @@ def make_handler(store):
         def _exposure_query(self, query: str):
             params: dict[str, str] = {}
             for name, value in parse_qsl(query, keep_blank_values=True):
-                if name not in ("deployment_id", "limit", "after"):
+                if name not in ("deployment_id", "limit", "after", "ecosystem"):
                     raise _HttpError(422, "validation_failed", "unknown query parameter")
                 if name in params:
                     raise _HttpError(422, "validation_failed", "duplicate query parameter")
@@ -253,7 +271,12 @@ def make_handler(store):
                 if len(pieces) != 2 or not all(_ID_RE.fullmatch(piece) for piece in pieces):
                     raise _HttpError(422, "validation_failed", "invalid after")
                 after = text
-            return deployment_id, limit, after
+            ecosystem = None
+            if "ecosystem" in params:
+                ecosystem = params["ecosystem"]
+                if ecosystem not in ("plain", "wren", "heron", "crane"):
+                    raise _HttpError(422, "validation_failed", "invalid ecosystem")
+            return deployment_id, limit, after, ecosystem
 
         def _mutating(self, caller: dict, path: str, validate_fn, operation, success_status: int):
             body = self._json_object()
@@ -300,6 +323,10 @@ def make_handler(store):
 
             if route == "health":
                 return 200, {"status": "ok"}
+
+            if route == "dashboard":
+                page = pathlib.Path(__file__).resolve().parent / "dashboard.html"
+                return 200, _HtmlPayload(page.read_bytes())
 
             if route == "export":
                 return 200, store.export_state()
@@ -355,11 +382,12 @@ def make_handler(store):
                 return 200, self._require_deployment(params["deployment_id"], caller)
 
             if route == "exposures_list":
-                deployment_id, limit, after = self._exposure_query(split.query)
+                deployment_id, limit, after, ecosystem = self._exposure_query(split.query)
                 if deployment_id is not None:
                     self._require_deployment(deployment_id, caller)
                 result = store.list_exposures(
-                    caller, deployment_id=deployment_id, limit=limit, after=after)
+                    caller, deployment_id=deployment_id, ecosystem=ecosystem,
+                    limit=limit, after=after)
                 return 200, result
 
             if route == "token_create":
@@ -375,6 +403,15 @@ def make_handler(store):
 
                 return self._mutating(caller, path, core.validate_plan_body,
                                       _plan, 201)
+
+            if route == "yank_create":
+                return self._mutating(caller, path, core.validate_yank_body,
+                                      store.create_yank, 200)
+
+            if route == "freeze_create":
+                return self._mutating(
+                    caller, path, core.validate_freeze_body,
+                    lambda data: store.create_freeze(data, caller), 201)
 
             if route == "summary_get":
                 return 200, store.summary()

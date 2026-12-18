@@ -1,10 +1,13 @@
-"""Unit tests for the stage-1 HTTP layer (item 1-http).
+"""Unit tests for the stage-2 HTTP layer (item 2-http).
 
 These tests exercise ``http_api.make_handler`` end-to-end over loopback sockets
 with a fake store implementing the binding interface from
 ``factory/work/stage-1/decisions.md``. They cover:
 - R11-R12: the service module starts a threaded HTTP server and serves /health.
 - R34: GET /health returns 200.
+- R57: POST /yanks requires an Idempotency-Key.
+- R62: POST /freezes requires an Idempotency-Key.
+- R68: GET /dashboard serves the public dashboard page as HTML.
 - R118-R119: Python standard-library only, no outbound network calls.
 Plus the HTTP-owned parts of the runtime contract: strict error envelope,
 auth/permission/path/body/key check order, idempotency wrapper and query rules.
@@ -130,8 +133,8 @@ class FakeStore:
             raise FakeApiError(404, "not_found")
         return dict(row)
 
-    def list_exposures(self, caller, deployment_id=None, limit=100, after=None):
-        self.calls.append(("list_exposures", caller, deployment_id, limit, after))
+    def list_exposures(self, caller, deployment_id=None, ecosystem=None, limit=100, after=None):
+        self.calls.append(("list_exposures", caller, deployment_id, ecosystem, limit, after))
         return {"exposures": [], "has_more": False}
 
     def summary(self):
@@ -145,7 +148,7 @@ class FakeStore:
         return self.export_doc
 
     def import_state(self, doc):
-        if doc.get("format") != "fake":
+        if doc.get("format") not in ("fake", "stage-1"):
             raise FakeApiError(422, "validation_failed")
         self.import_calls.append(doc)
 
@@ -196,6 +199,18 @@ class FakeStore:
         self.calls.append(("create_plan", day, slots))
         self._maybe_raise()
         return {"plan": {"day": day, "slots": slots, "upgrades": []}}
+
+    def create_yank(self, data):
+        self.calls.append(("create_yank", data))
+        self._maybe_raise()
+        return {"yank": {"ecosystem": data["ecosystem"], "package": data["package"],
+                         "version": data["version"], "day": data["day"]}}
+
+    def create_freeze(self, data, caller):
+        self.calls.append(("create_freeze", data, caller))
+        self._maybe_raise()
+        return {"freeze": {"deployment_id": data["deployment_id"], "from": data["from"],
+                           "until": data["until"], "day": data["day"]}}
 
 
 # -- validators, mimicking the core.validate_* contract --------------------
@@ -273,6 +288,26 @@ def validate_plan_body(body):
     return {"day": body["day"], "slots": slots}
 
 
+def validate_yank_body(body):
+    _day(body)
+    if not {"package", "version", "day"} <= set(body) <= {"package", "version", "day", "ecosystem"}:
+        raise FakeApiError(422, "validation_failed")
+    return {"ecosystem": body.get("ecosystem", "plain"), "package": body["package"],
+            "version": body["version"], "day": body["day"]}
+
+
+def validate_freeze_body(body):
+    day = _day(body)
+    if set(body) != {"deployment_id", "from", "until", "day"}:
+        raise FakeApiError(422, "validation_failed")
+    start, until = body["from"], body["until"]
+    if (isinstance(start, bool) or not isinstance(start, int) or start < day
+            or isinstance(until, bool) or not isinstance(until, int) or until < start):
+        raise FakeApiError(422, "validation_failed")
+    return {"deployment_id": body["deployment_id"], "from": start, "until": until,
+            "day": day}
+
+
 class FakeCore:
     ApiError = FakeApiError
     validate_reset_body = staticmethod(validate_reset_body)
@@ -283,6 +318,8 @@ class FakeCore:
     validate_change_body = staticmethod(validate_change_body)
     validate_token_body = staticmethod(validate_token_body)
     validate_plan_body = staticmethod(validate_plan_body)
+    validate_yank_body = staticmethod(validate_yank_body)
+    validate_freeze_body = staticmethod(validate_freeze_body)
 
 
 @pytest.fixture()
@@ -379,9 +416,11 @@ def test_server_listen_backlog_supports_fifty_in_flight_connections():
 
 def test_dockerfile_copies_exactly_the_service_modules():
     dockerfile = (STAGE_DIR / "Dockerfile").read_text()
-    assert "COPY app.py http_api.py core.py planner.py ./" in dockerfile
+    assert ("COPY app.py http_api.py core.py planner.py versions.py dashboard.html ./"
+            in dockerfile)
     assert "mkdir -p /app/data" in dockerfile
-    for name in ("app.py", "http_api.py", "Dockerfile", "RUN.md"):
+    for name in ("app.py", "http_api.py", "core.py", "planner.py", "versions.py",
+                 "dashboard.html", "Dockerfile", "RUN.md"):
         assert (STAGE_DIR / name).is_file(), f"missing {name}"
 
 
@@ -550,7 +589,7 @@ def test_keys_are_scoped_to_caller_not_token(server):
     assert len([c for c in store.calls if c[0] == "add_release"]) == 1
 
 
-def test_idempotency_applies_to_all_seven_post_endpoints(server):
+def test_idempotency_applies_to_all_nine_post_endpoints(server):
     srv, store = server
     endpoints = [
         ("/releases", RELEASE, "feed-token"),
@@ -562,6 +601,10 @@ def test_idempotency_applies_to_all_seven_post_endpoints(server):
         ("/deployments/d1/changes", {"day": 0, "criticality": 2}, "ops-token"),
         ("/tokens", {"team_id": "t1", "token": "new-tok", "day": 0}, "ops-token"),
         ("/plans", {"day": 0, "slots": 0}, "ops-token"),
+        ("/yanks", {"ecosystem": "heron", "package": "libz", "version": "2.0.0",
+                    "day": 0}, "feed-token"),
+        ("/freezes", {"deployment_id": "d1", "from": 1, "until": 2, "day": 0},
+         "ops-token"),
     ]
     for index, (path, body, token) in enumerate(endpoints):
         status, _, _ = _request(srv, "POST", path, body, token=token, key=None)
@@ -578,18 +621,31 @@ def test_exposures_query_parsing_and_errors(server):
     srv, store = server
     status, _, _ = _request(srv, "GET", "/exposures", token="ops-token")
     assert status == 200
-    assert store.calls[-1] == ("list_exposures", {"kind": "ops"}, None, 100, None)
+    assert store.calls[-1] == ("list_exposures", {"kind": "ops"}, None, None, 100, None)
 
     status, _, _ = _request(srv, "GET", "/exposures?limit=1&after=d1/A1&deployment_id=d1",
                             token="ops-token")
     assert status == 200
-    assert store.calls[-1] == ("list_exposures", {"kind": "ops"}, "d1", 1, "d1/A1")
+    assert store.calls[-1] == ("list_exposures", {"kind": "ops"}, "d1", None, 1, "d1/A1")
+
+    status, _, _ = _request(srv, "GET", "/exposures?ecosystem=heron&limit=7&after=d1/A1",
+                            token="ops-token")
+    assert status == 200
+    assert store.calls[-1] == ("list_exposures", {"kind": "ops"}, None, "heron", 7, "d1/A1")
+
+    for ecosystem in ("plain", "wren", "heron", "crane"):
+        status, _, _ = _request(srv, "GET", f"/exposures?ecosystem={ecosystem}",
+                                token="ops-token")
+        assert status == 200
+        assert store.calls[-1][3] == ecosystem
 
 
 @pytest.mark.parametrize("query", [
     "limit=0", "limit=501", "limit=-1", "limit=abc", "limit=1.5",
     "after=d1", "after=d1/A1/x", "after=/A1", "after=d1/", "after=d1/A%201",
     "after=d1/A@1", "after=d1//A1", "after=/", "unknown=1", "limit=1&limit=2",
+    "ecosystem=", "ecosystem=other", "ecosystem=HERON",
+    "ecosystem=heron&ecosystem=wren", "ecosystem=heron&unknown=1",
 ])
 def test_exposures_bad_query_is_422(server, query):
     srv, _ = server
@@ -632,6 +688,165 @@ def test_export_returns_store_document_without_auth(server):
     status, body, _ = _request(srv, "GET", "/_test/export")
     assert status == 200
     assert body == store.export_doc
+
+
+def test_import_passes_stage1_document_to_store(server):
+    srv, store = server
+    doc = {"format": "stage-1", "payload": {"day": 7}}
+    status, _, payload = _request(srv, "POST", "/_test/import", doc)
+    assert status == 204 and payload == b""
+    assert store.import_calls == [doc]
+
+
+# -- R68: public dashboard route -------------------------------------------
+
+def test_dashboard_serves_html_without_token(server):
+    srv, _ = server
+    conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=2.0)
+    try:
+        conn.request("GET", "/dashboard")
+        resp = conn.getresponse()
+        body = resp.read()
+    finally:
+        conn.close()
+    assert resp.status == 200
+    assert resp.getheader("Content-Type") == "text/html; charset=utf-8"
+    assert body == (STAGE_DIR / "dashboard.html").read_bytes()
+    assert body.lstrip().startswith(b"<!")
+    assert b"dashboard-token" in body
+    assert b"dashboard-error" in body
+    assert b"exposures-ecosystem" in body
+
+
+def test_dashboard_does_not_require_or_reject_authorization(server):
+    srv, _ = server
+    for headers in ({"Authorization": "Bearer bogus"}, {"Authorization": "Basic x"}):
+        status, _, payload = _request(srv, "GET", "/dashboard", headers=headers)
+        assert status == 200
+        assert payload == (STAGE_DIR / "dashboard.html").read_bytes()
+
+
+def test_health_stays_json_after_dashboard_route(server):
+    srv, _ = server
+    conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=2.0)
+    try:
+        conn.request("GET", "/health")
+        resp = conn.getresponse()
+        body = resp.read()
+    finally:
+        conn.close()
+    assert resp.status == 200
+    assert resp.getheader("Content-Type") == "application/json; charset=utf-8"
+    assert json.loads(body) == {"status": "ok"}
+
+
+# -- R57: yanked releases ---------------------------------------------------
+
+YANK = {"ecosystem": "heron", "package": "libz", "version": "2.0.0", "day": 9}
+
+
+def test_yank_requires_feed_token(server):
+    srv, _ = server
+    status, body, _ = _request(srv, "POST", "/yanks", YANK, key="y0")
+    assert (status, body["error"]["code"]) == (401, "unauthenticated")
+    for token in ("ops-token", "scanner-token", "team1-token"):
+        status, body, _ = _request(srv, "POST", "/yanks", YANK, token=token, key="y0")
+        assert (status, body["error"]["code"]) == (403, "forbidden")
+
+
+def test_yank_returns_200_and_replays_refusals(server):
+    srv, store = server
+    status, body, _ = _request(srv, "POST", "/yanks", YANK, token="feed-token", key="y1")
+    assert status == 200
+    assert body["yank"] == {"ecosystem": "heron", "package": "libz",
+                            "version": "2.0.0", "day": 9}
+    assert store.calls[-1] == ("create_yank", YANK)
+
+    store.raise_on = FakeApiError(409, "unknown_release")
+    status1, body1, _ = _request(srv, "POST", "/yanks", YANK, token="feed-token", key="y2")
+    assert (status1, body1["error"]["code"]) == (409, "unknown_release")
+    store.raise_on = None
+    status2, body2, _ = _request(srv, "POST", "/yanks", YANK, token="feed-token", key="y2")
+    assert (status2, body2) == (status1, body1)
+    assert len([c for c in store.calls if c[0] == "create_yank"]) == 2
+
+
+def test_yank_idempotency_body_validation_and_reuse(server):
+    srv, store = server
+    status, body, _ = _request(srv, "POST", "/yanks", YANK, token="feed-token", key=None)
+    assert (status, body["error"]["code"]) == (422, "validation_failed")
+    status, body, _ = _request(srv, "POST", "/yanks", {"ecosystem": "heron", "package": "libz"},
+                               token="feed-token", key="ybad")
+    assert (status, body["error"]["code"]) == (422, "validation_failed")
+    status, body, _ = _request(srv, "POST", "/yanks", YANK, token="feed-token", key="y3")
+    assert status == 200
+    status, body, _ = _request(srv, "POST", "/yanks", YANK, token="feed-token", key="y3")
+    assert status == 200
+    assert len([c for c in store.calls if c[0] == "create_yank"]) == 1
+    changed = dict(YANK, version="2.1.0")
+    status, body, _ = _request(srv, "POST", "/yanks", changed, token="feed-token", key="y3")
+    assert (status, body["error"]["code"]) == (409, "idempotency_key_reuse")
+
+
+def test_yank_check_order(server):
+    srv, _ = server
+    status, body, _ = _request(srv, "POST", "/yanks", {"bad": 1}, token="bad", key=None)
+    assert (status, body["error"]["code"]) == (401, "unauthenticated")
+    status, body, _ = _request(srv, "POST", "/yanks", {"bad": 1}, token="team1-token", key=None)
+    assert (status, body["error"]["code"]) == (403, "forbidden")
+    status, body, _ = _request(srv, "POST", "/yanks", {"bad": 1}, token="feed-token", key=None)
+    assert (status, body["error"]["code"]) == (422, "validation_failed")
+    status, body, _ = _request(srv, "POST", "/yanks", YANK, token="feed-token", key=None)
+    assert (status, body["error"]["code"]) == (422, "validation_failed")
+
+
+# -- R62: freezes -----------------------------------------------------------
+
+FREEZE = {"deployment_id": "d1", "from": 12, "until": 15, "day": 10}
+
+
+def test_freeze_allows_ops_and_team_and_passes_caller(server):
+    srv, store = server
+    status, body, _ = _request(srv, "POST", "/freezes", FREEZE, token="ops-token", key="f1")
+    assert status == 201
+    assert body["freeze"] == {"deployment_id": "d1", "from": 12, "until": 15, "day": 10}
+    assert store.calls[-1] == ("create_freeze", FREEZE, {"kind": "ops"})
+
+    status, body, _ = _request(srv, "POST", "/freezes", FREEZE, token="team1-token", key="f2")
+    assert status == 201
+    assert store.calls[-1] == ("create_freeze", FREEZE,
+                               {"kind": "team", "team_id": "t1"})
+
+    for token in ("feed-token", "scanner-token"):
+        status, body, _ = _request(srv, "POST", "/freezes", FREEZE, token=token, key="f3")
+        assert (status, body["error"]["code"]) == (403, "forbidden")
+
+
+def test_freeze_idempotency_validation_and_refusals(server):
+    srv, store = server
+    status, body, _ = _request(srv, "POST", "/freezes", FREEZE, token="ops-token", key=None)
+    assert (status, body["error"]["code"]) == (422, "validation_failed")
+    bad = dict(FREEZE, until=9)
+    status, body, _ = _request(srv, "POST", "/freezes", bad, token="ops-token", key="fb")
+    assert (status, body["error"]["code"]) == (422, "validation_failed")
+    status, body, _ = _request(srv, "POST", "/freezes", FREEZE, token="ops-token", key="f4")
+    assert status == 201
+    status, body, _ = _request(srv, "POST", "/freezes", FREEZE, token="ops-token", key="f4")
+    assert status == 201
+    assert len([c for c in store.calls if c[0] == "create_freeze"]) == 1
+    changed = dict(FREEZE, until=16)
+    status, body, _ = _request(srv, "POST", "/freezes", changed, token="ops-token", key="f4")
+    assert (status, body["error"]["code"]) == (409, "idempotency_key_reuse")
+
+    store.raise_on = FakeApiError(404, "not_found")
+    status1, body1, _ = _request(srv, "POST", "/freezes", dict(FREEZE, deployment_id="d2"),
+                                 token="team1-token", key="f5")
+    assert (status1, body1["error"]["code"]) == (404, "not_found")
+    store.raise_on = None
+    status2, body2, _ = _request(srv, "POST", "/freezes", dict(FREEZE, deployment_id="d2"),
+                                 token="team1-token", key="f5")
+    assert (status2, body2) == (status1, body1)
+    assert len([c for c in store.calls if c[0] == "create_freeze"]) == 2
 
 
 # -- response envelopes from store -----------------------------------------
