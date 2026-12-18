@@ -74,26 +74,26 @@ Status: open | handed | done | reviewed | rejected | accepted
 | R66 | Upgrades | Every package in it is in `plain`, and the quarter continues from where the export left it. | 2-core | builder-a | handed |  |
 | R67 | Upgrades | A response completed before the export is repeated exactly as it was. | 2-core | builder-a | handed |  |
 | R68 | Dashboard | `GET /dashboard` serves a page for the operations team and needs no token. | 2-http | builder-b | handed |  |
-| R69 | Dashboard | The page must expose the `data-testid` attributes below. | 2-dashboard | builder-b | handed |  |
-| R70 | Dashboard | `data-testid` \| Element | 2-dashboard | builder-b | handed |  |
-| R71 | Dashboard | `dashboard-token` \| Text input for the ops token | 2-dashboard | builder-b | handed |  |
-| R72 | Dashboard | `dashboard-open` \| Button. Reads the fleet with the token in `dashboard-token` and shows it | 2-dashboard | builder-b | handed |  |
-| R73 | Dashboard | `dashboard-refresh` \| Button. Reads the fleet again, keeping the token and the ecosystem filter | 2-dashboard | builder-b | handed |  |
-| R74 | Dashboard | `dashboard-error` \| Visible, with a message, when the token is not the ops token. No part of the fleet is shown with it. Absent or hidden otherwise | 2-dashboard | builder-b | handed |  |
-| R75 | Dashboard | `summary-day`, `summary-open-exposures`, `summary-overdue`, `summary-exploited-open`, `summary-risk` \| The five fields of `GET /summary`, each as a plain decimal integer | 2-dashboard | builder-b | handed |  |
-| R76 | Dashboard | `exposures-ecosystem` \| `select` with five options, whose values are the empty string (every ecosystem) and the four ecosystems. Choosing one shows the matching exposures | 2-dashboard | builder-b | handed |  |
-| R77 | Dashboard | `exposures` \| Container. Its children are the exposure rows: the first 50 exposures of `GET /exposures` in the chosen ecosystem, in that order | 2-dashboard | builder-b | handed |  |
-| R78 | Dashboard | `exposure-{deployment_id}/{advisory_id}` \| One exposure's row | 2-dashboard | builder-b | handed |  |
-| R79 | Dashboard | `exposure-{deployment_id}/{advisory_id}-package` \| The ecosystem and the package, as `heron libz` | 2-dashboard | builder-b | handed |  |
-| R80 | Dashboard | `exposure-{deployment_id}/{advisory_id}-version` \| The exposure's `version` | 2-dashboard | builder-b | handed |  |
-| R81 | Dashboard | `exposure-{deployment_id}/{advisory_id}-due` \| The exposure's `fix_by`, as a plain decimal integer | 2-dashboard | builder-b | handed |  |
-| R82 | Dashboard | `exposure-{deployment_id}/{advisory_id}-state` \| `exploited` when the exposure is exploited, else `overdue` when it is overdue, else `open` | 2-dashboard | builder-b | handed |  |
-| R83 | Dashboard | Before `dashboard-open` succeeds, no `summary-*` or `exposure-*` element is visible. | 2-dashboard | builder-b | handed |  |
+| R69 | Dashboard | The page must expose the `data-testid` attributes below. | 2-dashboard | builder-b | done | 085a718a383ff580f64bd1ff2f27ba641eb8c6d1; 12 dashboard unit tests passed; pending Verifier review |
+| R70 | Dashboard | `data-testid` \| Element | 2-dashboard | builder-b | done | 085a718a383ff580f64bd1ff2f27ba641eb8c6d1; 12 dashboard unit tests passed; pending Verifier review |
+| R71 | Dashboard | `dashboard-token` \| Text input for the ops token | 2-dashboard | builder-b | done | 085a718a383ff580f64bd1ff2f27ba641eb8c6d1; 12 dashboard unit tests passed; pending Verifier review |
+| R72 | Dashboard | `dashboard-open` \| Button. Reads the fleet with the token in `dashboard-token` and shows it | 2-dashboard | builder-b | done | 085a718a383ff580f64bd1ff2f27ba641eb8c6d1; 12 dashboard unit tests passed; pending Verifier review |
+| R73 | Dashboard | `dashboard-refresh` \| Button. Reads the fleet again, keeping the token and the ecosystem filter | 2-dashboard | builder-b | done | 085a718a383ff580f64bd1ff2f27ba641eb8c6d1; 12 dashboard unit tests passed; pending Verifier review |
+| R74 | Dashboard | `dashboard-error` \| Visible, with a message, when the token is not the ops token. No part of the fleet is shown with it. Absent or hidden otherwise | 2-dashboard | builder-b | done | 085a718a383ff580f64bd1ff2f27ba641eb8c6d1; 12 dashboard unit tests passed; pending Verifier review |
+| R75 | Dashboard | `summary-day`, `summary-open-exposures`, `summary-overdue`, `summary-exploited-open`, `summary-risk` \| The five fields of `GET /summary`, each as a plain decimal integer | 2-dashboard | builder-b | done | 085a718a383ff580f64bd1ff2f27ba641eb8c6d1; 12 dashboard unit tests passed; pending Verifier review |
+| R76 | Dashboard | `exposures-ecosystem` \| `select` with five options, whose values are the empty string (every ecosystem) and the four ecosystems. Choosing one shows the matching exposures | 2-dashboard | builder-b | done | 085a718a383ff580f64bd1ff2f27ba641eb8c6d1; 12 dashboard unit tests passed; pending Verifier review |
+| R77 | Dashboard | `exposures` \| Container. Its children are the exposure rows: the first 50 exposures of `GET /exposures` in the chosen ecosystem, in that order | 2-dashboard | builder-b | done | 085a718a383ff580f64bd1ff2f27ba641eb8c6d1; 12 dashboard unit tests passed; pending Verifier review |
+| R78 | Dashboard | `exposure-{deployment_id}/{advisory_id}` \| One exposure's row | 2-dashboard | builder-b | done | 085a718a383ff580f64bd1ff2f27ba641eb8c6d1; 12 dashboard unit tests passed; pending Verifier review |
+| R79 | Dashboard | `exposure-{deployment_id}/{advisory_id}-package` \| The ecosystem and the package, as `heron libz` | 2-dashboard | builder-b | done | 085a718a383ff580f64bd1ff2f27ba641eb8c6d1; 12 dashboard unit tests passed; pending Verifier review |
+| R80 | Dashboard | `exposure-{deployment_id}/{advisory_id}-version` \| The exposure's `version` | 2-dashboard | builder-b | done | 085a718a383ff580f64bd1ff2f27ba641eb8c6d1; 12 dashboard unit tests passed; pending Verifier review |
+| R81 | Dashboard | `exposure-{deployment_id}/{advisory_id}-due` \| The exposure's `fix_by`, as a plain decimal integer | 2-dashboard | builder-b | done | 085a718a383ff580f64bd1ff2f27ba641eb8c6d1; 12 dashboard unit tests passed; pending Verifier review |
+| R82 | Dashboard | `exposure-{deployment_id}/{advisory_id}-state` \| `exploited` when the exposure is exploited, else `overdue` when it is overdue, else `open` | 2-dashboard | builder-b | done | 085a718a383ff580f64bd1ff2f27ba641eb8c6d1; 12 dashboard unit tests passed; pending Verifier review |
+| R83 | Dashboard | Before `dashboard-open` succeeds, no `summary-*` or `exposure-*` element is visible. | 2-dashboard | builder-b | done | 085a718a383ff580f64bd1ff2f27ba641eb8c6d1; 12 dashboard unit tests passed; pending Verifier review |
 | R84 | A starting policy | The policy of §14 applies, with every package in its ecosystem, every version compared in that ecosystem's order, slots counted as in "Plans", no deployment frozen on the plan's day and no yanked release. | 2-planner | optimiser | handed |  |
 | R85 | A starting policy | The version an upgrade moves to is the oldest that closes the exposure and leaves the plan's upgrades taking at most `slots` slots; an exposure that no such version closes is passed over, and the walk goes on to the end of the list. | 2-planner | optimiser | handed |  |
 | R86 | Ecosystems | A deployment may run both. | 2-core | builder-a | handed |  |
 | R87 | Versions | A range's bounds are in its advisory's ecosystem. | 2-core | builder-a | handed |  |
 | R88 | crane | Runs compare in turn, at the first pair that differs: | 2-core | builder-a | handed |  |
 | R89 | Yanked releases | A scan may still report a yanked release. | 2-core | builder-a | handed |  |
-| R90 | Dashboard | It is served by the service itself and loads nothing from any other host. | 2-dashboard | builder-b | handed |  |
+| R90 | Dashboard | It is served by the service itself and loads nothing from any other host. | 2-dashboard | builder-b | done | 085a718a383ff580f64bd1ff2f27ba641eb8c6d1; 12 dashboard unit tests passed; pending Verifier review |
 | R91 | Exposure — Stage 2: ecosystems and the dashboard | The stage-1 requirements continue to apply, with the changes below. | 2-core | builder-a | handed |  |
