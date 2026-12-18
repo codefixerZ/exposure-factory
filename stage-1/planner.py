@@ -3,7 +3,7 @@
 The planner is a pure read-only function over the Store helpers described in
 ``factory/work/stage-1/decisions.md``.  ``EXPOSURE_PLANNER`` selects the policy:
 ``reference`` is the starting policy from spec section 14 and ``improved`` is the
-measured candidate.
+measured default policy selected by the committed win rule.
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 POLICIES = ("reference", "improved")
-DEFAULT_POLICY = "reference"
+DEFAULT_POLICY = "improved"
 
 
 def _policy(policy: str | None = None) -> str:

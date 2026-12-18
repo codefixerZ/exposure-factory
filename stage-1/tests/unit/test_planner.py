@@ -225,6 +225,21 @@ def test_guard_rejects_rules_3_and_4_violations():
     ])
 
 
+def test_improved_policy_is_default(monkeypatch):
+    store = FakeStore(
+        deployments={"d1": {"criticality": 3, "windows": [0]}},
+        advisories={
+            "A1": {"package": "libz", "ranges": [{"introduced": "1.0.0", "fixed": "1.2.0"}],
+                   "severity": 50, "likelihood": 0, "exploited_day": None},
+        },
+        releases={"libz": ["1.0.0", "1.2.0", "1.3.0"]},
+        exposures=[exposure("d1", "A1", "libz", "1.0.0")],
+        running={"d1": {"libz": "1.0.0"}},
+    )
+    monkeypatch.delenv("EXPOSURE_PLANNER", raising=False)
+    assert planner.build_plan(store, 0, 1)[0]["version"] == "1.3.0"
+
+
 def test_policy_selection_is_switchable(monkeypatch):
     store = FakeStore(
         deployments={"d1": {"criticality": 3, "windows": [0]}},
