@@ -1,0 +1,19 @@
+#!/bin/bash
+# Operator, BEFORE the dispatch: record the room in the result repo's .git so `say` can post, and check readiness.
+#   factory/bin/start-run <room-id> <kickoff-checkout-abs-path> <track>
+# Posts nothing. Writes only .git/df-{room,owner,ids,kickoff,track,state} (never committed) and factory/work/.
+set -eu
+ROOM="${1:?usage: start-run <room-id> <kickoff> <track>}"; KICKOFF="${2:?kickoff checkout}"; TRACK="${3:?track}"
+: "${DF_STATE:?set DF_STATE}"
+BIN="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(git rev-parse --show-toplevel)"; G="$(git rev-parse --git-common-dir)"
+OWNER="$(band whoami --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["handle"])')"
+printf '%s\n' "$ROOM" > "$G/df-room"; printf '%s\n' "$OWNER" > "$G/df-owner"
+printf '%s\n' "$KICKOFF" > "$G/df-kickoff"; printf '%s\n' "$TRACK" > "$G/df-track"; printf '%s\n' "$DF_STATE" > "$G/df-state"
+printf '%s\n' "$KICKOFF" > "$DF_STATE/df-kickoff"   # seats launched outside the repository read it here
+mkdir -p "$ROOT/factory/work"
+band room participants "$ROOM" 2>/dev/null | sed -n "s|^$OWNER/\([^ ]*\) .*id=\([0-9a-f-]*\)).*|\1 \2|p" > "$G/df-ids"
+for h in $(python3 "$BIN/seats.py" list | awk '{print $2}'); do
+  grep -q "^$h " "$G/df-ids" || { echo "START-RUN FAIL: seat $h is not in the room"; exit 1; }
+done
+python3 "$BIN/seats.py" preflight --kickoff "$KICKOFF" --track "$TRACK"
+echo "START-RUN: room recorded; now paste the task in the room, mentioning the Lead."

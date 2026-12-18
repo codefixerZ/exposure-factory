@@ -1,0 +1,15 @@
+#!/bin/bash
+# Operator: start a fresh result repository from this factory (one per run), with its own Python environment.
+#   factory/bin/new-result <new-folder> <kickoff-checkout>
+# Copies mandates/, factory/, FACTORY.md, README.md and .gitignore. No stage folder is created: the seats do that.
+set -eu
+DEST="${1:?usage: new-result <new-folder> <kickoff-checkout>}"; K="${2:?kickoff checkout}"
+SRC="$(cd "$(dirname "$0")/../.." && pwd)"
+[ ! -e "$DEST" ] || { echo "NEW-RESULT FAIL: $DEST already exists; every run needs a fresh one"; exit 1; }
+[ -d "$K/harness" ] || { echo "NEW-RESULT FAIL: $K is not a kickoff checkout"; exit 1; }
+mkdir -p "$DEST"; DEST="$(cd "$DEST" && pwd)"; K="$(cd "$K" && pwd)"
+( cd "$SRC" && tar cf - --exclude .venv --exclude __pycache__ --exclude 'factory/work' mandates factory FACTORY.md README.md .gitignore ) \
+  | tar xf - -C "$DEST"
+cd "$DEST"; git init -q -b main; git add -A; git commit -q -m "factory: seats, mandates and tooling"
+factory/bin/setup-venv "$K"
+echo "NEW-RESULT OK: $DEST"

@@ -1,0 +1,9 @@
+#!/bin/bash
+# Print a fresh directory holding the repository at <commit> (a clean clone; never your working tree).
+#   cd "$(factory/bin/clean-copy <commit>)"
+set -eu
+SHA="${1:?usage: clean-copy <commit>}"
+ROOT="$(git rev-parse --show-toplevel)"
+DEST="$(mktemp -d "${TMPDIR:-/tmp}/df-review.XXXXXX")"
+git clone -q "$ROOT" "$DEST/repo" && git -C "$DEST/repo" checkout -q "$SHA"
+echo "$DEST/repo"

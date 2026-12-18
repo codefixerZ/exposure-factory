@@ -1,0 +1,22 @@
+#!/bin/bash
+# Post ONE message to this run's room as the calling seat, with real @mentions:
+#   factory/bin/say fab-lead,fab-verifier "DONE 1-api <commit> ..."      factory/bin/say - "STAGE REPORT final ..."
+# Plain reply text from a seat reaches only whoever sent the triggering message, so every seat posts through here.
+# The room id and the Band owner are recorded in .git/ by factory/bin/start-run (operator, before dispatch).
+set -u
+BIN="$(cd "$(dirname "$0")" && pwd)"
+G="$(git rev-parse --git-common-dir 2>/dev/null)" || { echo "SAY FAIL: run inside the result repository"; exit 1; }
+ROOM="$(cat "$G/df-room" 2>/dev/null)"; OWNER="$(cat "$G/df-owner" 2>/dev/null)"
+[ -n "$ROOM" ] && [ -n "$OWNER" ] || { echo "SAY FAIL: no room recorded (operator runs factory/bin/start-run before dispatch)"; exit 1; }
+TO="${1:?usage: say <handle>[,<handle>...]|- \"<text>\"}"; shift
+TEXT="$*"; [ -n "$TEXT" ] || { echo "SAY FAIL: empty message"; exit 1; }
+PREFIX=""
+if [ "$TO" != "-" ]; then
+  KNOWN=" $(python3 "$BIN/seats.py" list | awk '{print $2}' | tr '\n' ' ') "
+  for h in ${TO//,/ }; do
+    case "$KNOWN" in *" $h "*) PREFIX="$PREFIX@$OWNER/$h " ;; *) echo "SAY FAIL: unknown handle $h (see factory/seats.conf)"; exit 1 ;; esac
+  done
+else
+  PREFIX="@$OWNER "   # Band refuses a message that mentions nobody
+fi
+band send "$ROOM" "$PREFIX$TEXT" >/dev/null 2>"$G/df-say.err" && echo "SENT to $TO" || { echo "SAY FAIL: band send failed: $(tail -1 "$G/df-say.err")"; exit 1; }

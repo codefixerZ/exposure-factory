@@ -1,0 +1,11 @@
+#!/bin/bash
+# Owner, once: sign in to ChatGPT for the codex seats whose secrets file says DF_AUTH=chatgpt. Opens the browser.
+# The login is the factory's own, in $DF_STATE/secrets/chatgpt; the operator's ~/.codex is neither read nor changed.
+set -eu
+: "${DF_STATE:?set DF_STATE}"
+umask 077
+[ -f "$DF_STATE/machine.env" ] && . "$DF_STATE/machine.env"
+export CODEX_HOME="$DF_STATE/secrets/chatgpt"; mkdir -p "$CODEX_HOME"
+echo 'cli_auth_credentials_store = "file"' > "$CODEX_HOME/config.toml"
+"${DF_CODEX_BIN:-codex}" login
+"${DF_CODEX_BIN:-codex}" login status

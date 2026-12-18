@@ -1,0 +1,16 @@
+#!/bin/bash
+# Operator: post the task file as the owner, mentioning the Lead. This is the run's only human message: a second
+# dispatch into the same room is refused.
+#   factory/bin/dispatch <task.md>
+set -eu
+TASK="${1:?usage: dispatch <task.md>}"; [ -s "$TASK" ] || { echo "DISPATCH FAIL: $TASK is empty or missing"; exit 1; }
+BIN="$(cd "$(dirname "$0")" && pwd)"; G="$(git rev-parse --git-common-dir)"
+ROOM="$(cat "$G/df-room")"; OWNER="$(cat "$G/df-owner")"
+[ "$(cat "$G/df-dispatched" 2>/dev/null)" != "$ROOM" ] || { echo "DISPATCH FAIL: this room already has its task"; exit 1; }
+python3 "$BIN/seats.py" preflight --kickoff "$(cat "$G/df-kickoff")" --track "$(cat "$G/df-track")"
+LEAD="$(python3 "$BIN/seats.py" list | awk 'NR==1{print $2}')"
+ID="$(band room participants "$ROOM" 2>/dev/null | sed -n "s|^$OWNER/$LEAD .*id=\([0-9a-f-]*\)).*|\1|p")"
+[ -n "$ID" ] || { echo "DISPATCH FAIL: $LEAD is not in the room"; exit 1; }
+band room send "$ROOM" "@$OWNER/$LEAD $(cat "$TASK")" --mention "$ID" >/dev/null
+printf '%s\n' "$ROOM" > "$G/df-dispatched"
+echo "DISPATCH OK: $(date -u +%Y-%m-%dT%H:%M:%SZ) $ROOM. Send nothing else until the Lead's final report."

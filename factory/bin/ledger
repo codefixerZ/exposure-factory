@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Cut a spec into numbered requirement lines for the stage ledger.
+
+  factory/bin/ledger <spec.md> <N> [--out factory/work/stage-<N>/ledger.md]
+  factory/bin/ledger --take <N> S2 S5 ...  turn those lines of skipped.md into ledger rows (and rebuild values.md)
+  factory/bin/ledger --values <N>          rebuild values.md after adding rows to the ledger by hand
+
+Every sentence, bullet, table row or code block that states a rule, a number or a quoted name becomes `R<k>` with
+the section it sits in. Next to the ledger it writes
+  values.md    every number of every R line as `V<k>.<i>`, under the full source sentence
+  skipped.md   every other piece of the spec, so that nothing is dropped silently: the Lead reads it and adds rows
+Generic: knows nothing about any problem.
+"""
+import pathlib
+import re
+import sys
+
+RULE = re.compile(r"\b(must|shall|should|never|always|required?|only|at (?:most|least)|no more than|"
+                  r"returns?|rejects?|refuses?|responds?|fails?|exactly|each|every|within|unless|"
+                  r"may not|must not|cannot|do not|does not)\b", re.I)
+CODE = re.compile(r"`[^`]+`|\b[1-5]\d\d\b|\d+(?:\.\d+)?\s*(?:ms|s|seconds?|minutes?|%|MiB|GiB|KB|MB)\b")
+
+WORDS = {"zero": 0, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+         "ten": 10, "half": 0.5, "twice": 2, "double": 2, "midnight": 0, "noon": 12}
+NUMBER = re.compile(r"(?<![\w./])(?<![A-Za-z_]-)(?:\d{4}-\d\d-\d\d(?:T[\d:.]+Z?)?|\d\d?:\d\d(?::\d\d)?|"
+                    r"-?\d+(?:,\d{3})*(?:\.\d+)?)(?:ms|[smhdx%]|[KMG]i?B)?(?!\w)|\b(?:" + "|".join(WORDS) + r")\b", re.I)
+
+
+def units(text):
+    """(section, unit) for every bullet, numbered item, table row, code block and prose sentence; wrapped lines joined."""
+    section, in_code, block, kind, code = "", False, [], None, []
+
+    def flush():
+        if not block:
+            return []
+        joined = " ".join(x.strip() for x in block)
+        if kind == "prose":
+            return [(section, s) for s in re.split(r"(?<=[.!?])\s+(?=[A-Z`(])", joined)]
+        return [(section, joined.strip(" -*|"))]
+
+    for raw in text.splitlines() + [""]:
+        line = raw.rstrip()
+        if line.startswith("```"):
+            yield from flush(); block, kind = [], None
+            if in_code and code:
+                yield section, "Code block: " + " ; ".join(code)
+            in_code, code = not in_code, []
+            continue
+        if in_code:
+            code += [line.strip()] if line.strip() else []
+            continue
+        head = re.match(r"^(#+)\s+(.*)", line)
+        starts_item = line.lstrip().startswith(("- ", "* ", "|")) or re.match(r"^\s*\d+[.)]\s", line)
+        if not line.strip() or head or starts_item or re.match(r"^\s*\|[-:\s|]+\|\s*$", line):
+            yield from flush(); block, kind = [], None
+            if head:
+                section = head.group(2).strip()
+            elif starts_item and not re.match(r"^\s*\|[-:\s|]+\|\s*$", line):
+                block, kind = [line], ("row" if line.lstrip().startswith("|") else "item")
+            continue
+        if kind == "row":
+            yield from flush(); block, kind = [], None
+        if kind is None:
+            kind = "prose"
+        block.append(line)
+
+
+def ledger_rows(path):
+    """[(k, section, requirement, item, owner, status)] from a ledger.md, hand-added rows included."""
+    rows = []
+    for line in pathlib.Path(path).read_text().splitlines():
+        if re.match(r"^\|\s*R\d+\s*\|", line):
+            c = [x.strip() for x in re.split(r"(?<!\\)\|", line)[1:]] + [""] * 6
+            rows.append((int(c[0][1:]), c[1], c[2].replace("\\|", "|"), c[3], c[4], c[5]))
+    return rows
+
+
+def write_values(folder):
+    out, n = ["# Numbers in the spec, each under its full source sentence (factory/bin/ledger)", ""], 0
+    for k, _, text, *_ in ledger_rows(folder / "ledger.md"):
+        # list markers, dotted addresses/versions and bare response codes are not limits; tests assert those directly
+        found = [m for m in NUMBER.finditer(text)
+                 if not (m.start() == 0 and re.match(r"\d+[.)]\s", text)) and text[m.end():m.end() + 2] != ".0"
+                 and not (re.fullmatch(r"[1-5]\d\d", m.group(0)) and text[:m.start()].endswith("`"))]
+        if not found:
+            continue
+        out.append(f"**R{k}** {text}")
+        for i, m in enumerate(found, 1):
+            tail = " ".join(text[m.end():].split()[:3])
+            out.append(f"- V{k}.{i} `{m.group(0)}` {tail}".rstrip())
+        out.append("")
+        n += len(found)
+    (folder / "values.md").write_text("\n".join(out) + "\n")
+    return n
+
+
+def main(argv):
+    if len(argv) < 2:
+        print(__doc__)
+        return 2
+    if argv[0] == "--values":
+        print(f"VALUES: {write_values(pathlib.Path(f'factory/work/stage-{argv[1]}'))} numbers")
+        return 0
+    if argv[0] == "--take":
+        folder = pathlib.Path(f"factory/work/stage-{argv[1]}")
+        pieces = dict(re.findall(r"^- (S\d+) (\[.*)$", (folder / "skipped.md").read_text(), re.M))
+        missing = [x for x in argv[2:] if x not in pieces]
+        if missing or not argv[2:]:
+            print("LEDGER FAIL: not in skipped.md:", " ".join(missing) or "(no S-ids given)")
+            return 1
+        k = max([r[0] for r in ledger_rows(folder / "ledger.md")] + [0])
+        skipped_text = (folder / "skipped.md").read_text()
+        with open(folder / "ledger.md", "a") as f:
+            for x in argv[2:]:
+                k += 1
+                section, unit = re.match(r"\[(.*?)\] (.*)", pieces[x]).groups()
+                unit = unit.replace("|", "\\|")
+                f.write(f"| R{k} | {section} | {unit} |  |  | open |  |\n")
+                skipped_text = skipped_text.replace(f"- {x} {pieces[x]}\n", "")
+        (folder / "skipped.md").write_text(skipped_text)
+        print(f"LEDGER: {len(argv) - 2} rows added, last is R{k}; {write_values(folder)} numbers")
+        return 0
+    spec, stage = pathlib.Path(argv[0]), argv[1]
+    out = pathlib.Path(argv[argv.index("--out") + 1]) if "--out" in argv else \
+        pathlib.Path(f"factory/work/stage-{stage}/ledger.md")
+    rows, seen, skipped = [], set(), []
+    for section, unit in units(spec.read_text()):
+        unit = " ".join(unit.split())
+        if not unit or unit in seen:
+            continue
+        seen.add(unit)
+        if len(unit) >= 12 and (RULE.search(unit) or CODE.search(unit) or NUMBER.search(unit)
+                                or unit.startswith("Code block: ")):
+            rows.append((section, unit.replace("|", "\\|")))
+        else:
+            skipped.append((section, unit))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    (out.parent / "handoffs").mkdir(exist_ok=True)
+    lines = [f"# Stage {stage} ledger", "", f"Spec: `{spec}` ({len(rows)} requirement lines found by factory/bin/ledger;"
+             " the Lead adds any it missed, see skipped.md, and assigns each to a work item).", "",
+             "Status: open | handed | done | reviewed | rejected | accepted", "",
+             "| R | Section | Requirement | Item | Owner | Status | Evidence |", "|---|---|---|---|---|---|---|"]
+    lines += [f"| R{i} | {s} | {u} |  |  | open |  |" for i, (s, u) in enumerate(rows, 1)]
+    out.write_text("\n".join(lines) + "\n")
+    (out.parent / "skipped.md").write_text("# Spec text that did not become a ledger row\n\n" +
+                                           "".join(f"- S{i} [{s}] {u}\n" for i, (s, u) in enumerate(skipped, 1)))
+    print(f"LEDGER: {len(rows)} requirement lines, {write_values(out.parent) if out.name == 'ledger.md' else '-'} numbers,"
+          f" {len(skipped)} pieces in skipped.md -> {out.parent}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,10 @@
+#!/bin/bash
+# Empty every seat's private config home under $DF_STATE/homes (memory, sessions, caches). Run before the submitted run.
+# Keeps $DF_STATE/secrets. Never touches anything outside $DF_STATE/homes.
+set -eu
+: "${DF_STATE:?set DF_STATE}"
+BIN="$(cd "$(dirname "$0")" && pwd)"
+for s in $(python3 "$BIN/seats.py" list | awk '{print $1}'); do
+  d="$DF_STATE/homes/$s"
+  case "$d" in "$DF_STATE"/homes/?*) rm -rf "$d"; mkdir -p "$d"; echo "emptied $d" ;; esac
+done

@@ -1,0 +1,26 @@
+#!/bin/bash
+# Run the event harness on one stage folder, one check at a time (a lock serialises all seats).
+#   factory/bin/check-stage <N> host|isolated
+# Kickoff checkout, track and state dir come from env (DF_KICKOFF, DF_TRACK, DF_STATE) or from what start-run
+# recorded in .git/. Results under $DF_STATE/checks/.
+set -u
+N="${1:?usage: check-stage <N> host|isolated}"; MODE="${2:-host}"
+case "$MODE" in host|isolated) ;; *) echo "CHECK FAIL: mode must be host or isolated"; exit 2 ;; esac
+ROOT="$(git rev-parse --show-toplevel)"; G="$(git rev-parse --git-common-dir)"
+DF_KICKOFF="${DF_KICKOFF:-$(cat "$G/df-kickoff" 2>/dev/null)}"; DF_TRACK="${DF_TRACK:-$(cat "$G/df-track" 2>/dev/null)}"
+DF_STATE="${DF_STATE:-$(cat "$G/df-state" 2>/dev/null)}"
+[ -n "$DF_KICKOFF" ] && [ -n "$DF_TRACK" ] && [ -n "$DF_STATE" ] || { echo "CHECK FAIL: no kickoff/track/state (operator runs start-run)"; exit 2; }
+# The isolated run closes a stage, so it waits until nothing in the stage is left unproven.
+if [ "$MODE" = isolated ]; then "$ROOT/factory/bin/stage-gate" "$N" || { echo "CHECK FAIL: stage-gate is not OK"; exit 1; }; fi
+PY="${DF_PY:-$ROOT/factory/.venv/env/bin/python}"
+LOCK="$DF_STATE/check.lock"; mkdir -p "$DF_STATE/checks"
+until mkdir "$LOCK" 2>/dev/null; do echo "CHECK WAIT: another check holds $LOCK ($(cat "$LOCK/owner" 2>/dev/null))"; sleep 20; done
+echo "stage $N $MODE pid $$" > "$LOCK/owner"; trap 'rm -rf "$LOCK"' EXIT
+[ -d "$DF_STATE/docker" ] && export DOCKER_CONFIG="$DF_STATE/docker"
+OUT="$DF_STATE/checks/stage-$N-$MODE-$(date +%Y%m%d-%H%M%S)"
+echo "CHECK: stage $N mode $MODE at $(git -C "$ROOT" rev-parse HEAD) -> $OUT"
+( cd "$DF_KICKOFF" && PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$ROOT/factory/.venv/ms-playwright}" \
+  perl -e 'alarm shift; exec @ARGV' "${DF_CHECK_LIMIT:-3000}" "$PY" -m harness run --track "$DF_TRACK" --repo "$ROOT" --stage "$N" --mode "$MODE" --out "$OUT" ) 2>&1 | tail -40
+RC=${PIPESTATUS[0]}
+[ "$RC" != 142 ] || echo "CHECK FAIL: stopped after ${DF_CHECK_LIMIT:-3000} seconds"
+echo "CHECK EXIT $RC (report: $OUT)"; exit "$RC"

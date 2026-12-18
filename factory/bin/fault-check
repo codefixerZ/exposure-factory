@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Break the service on purpose, in throwaway copies, and see which spec tests notice.
+
+  factory/bin/fault-check <N> <commit> [--timeout S] [--missed] -- <command>
+
+--missed reruns only the controls and the faults not caught last time; results marked `kept` come from the last run.
+
+Each factory/work/stage-<N>/faults/<class>--<name>.patch (a `git diff` made in a clean copy, paths from the repository
+root) is applied alone to a fresh clone of <commit>, and <command> runs there. The command must build and start THAT
+copy's service, run the spec tests with one printed line per failed test, and exit non-zero when any failed. Processes
+it leaves behind are killed after each run; containers are not, so it must remove its own. Test names carry s<N>_r<k>,
+so failures map back to requirements. The unbroken copy runs first and must pass.
+
+Result per fault:
+  caught    a named test failed
+  MISSED    everything passed
+  INVALID   the patch did not apply, the run timed out or failed without a named test, or it broke as much as having
+            no service at all
+Two classes are controls, not faults, and stay out of the rate:
+  empty-service   every request gets the same empty success; a test that stays green under it checks nothing
+  no-service      the service exits at start; a fault that turns the same tests red did not break a rule, it broke
+                  the program
+Writes factory/work/stage-<N>/faults.json.
+"""
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+CONTROLS = ("no-service", "empty-service")
+PASSED = re.compile(r"(?<!not )\bok\b|\bpass(?:ed)?\b|[\u2713\u2714]", re.I)
+FAILED = re.compile(r"\bfail(?:ed|ure)?\b|\berror\b|^\s*not ok\b|[\u2716\u2715\u2717\u00d7]", re.I)
+
+
+def run(copy, command, timeout, stage):
+    """(exit code or None on timeout, {k} red, tail of the output)"""
+    log = tempfile.TemporaryFile("w+", errors="replace")  # a file, not a pipe: a service left running would hold a pipe open
+    p = subprocess.Popen(["bash", "-c", command], cwd=copy, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+    try:
+        code = p.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        code = None
+    try:
+        os.killpg(p.pid, 9)  # whatever the command left running
+    except (ProcessLookupError, PermissionError):
+        pass
+    p.wait()
+    log.seek(0)
+    out = log.read()
+    log.close()
+    red = set()
+    for line in out.splitlines():
+        if FAILED.search(line) and not PASSED.search(line):
+            for m in re.finditer(rf"(?<![a-z0-9])s{stage}((?:_r\d+)+)(?!\d)", line, re.I):
+                red |= {int(x) for x in re.findall(r"\d+", m.group(1))}
+    return code, red, "\n".join(out.splitlines()[-15:])
+
+
+def main(argv):
+    if "--" not in argv or len(argv) < 4:
+        print(__doc__)
+        return 2
+    cut = argv.index("--")
+    opts, command = argv[:cut], " ".join(argv[cut + 1:])
+    timeout, missed_only = 900, "--missed" in opts
+    opts = [o for o in opts if o != "--missed"]
+    if "--timeout" in opts:
+        i = opts.index("--timeout")
+        timeout = int(opts[i + 1])
+        del opts[i:i + 2]
+    stage, commit = opts
+    git = lambda *a, **k: subprocess.run(["git", *a], capture_output=True, text=True, **k)
+    root = pathlib.Path(git("rev-parse", "--show-toplevel").stdout.strip())
+    commit = git("rev-parse", "--verify", commit + "^{commit}").stdout.strip()
+    work = root / f"factory/work/stage-{stage}"
+    patches = sorted((work / "faults").glob("*.patch"))
+    last = json.loads((work / "faults.json").read_text()) if missed_only and (work / "faults.json").exists() else None
+    kept = {f["name"]: f for f in last["faults"] if f["result"] == "caught" and f["class"] not in CONTROLS} if last else {}
+    bad = [p.name for p in patches if not re.fullmatch(r"[a-z0-9-]+?--[\w.-]+\.patch", p.name)]
+    if not commit or not patches or bad:
+        print("FAULT-CHECK FAIL:", "unknown commit" if not commit else
+              f"names must be <class>--<name>.patch: {bad}" if bad else f"no patches in {work / 'faults'}")
+        return 2
+    common = pathlib.Path(git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip())
+    state = os.environ.get("DF_STATE") or ((common / "df-state").read_text().strip() if (common / "df-state").exists() else "")
+    lock = pathlib.Path(state or common) / "check.lock"
+    while True:
+        try:
+            lock.mkdir()
+            break
+        except FileExistsError:
+            print(f"FAULT-CHECK WAIT: another check holds {lock}", flush=True)
+            time.sleep(20)
+    (lock / "owner").write_text(f"stage {stage} fault-check pid {os.getpid()}\n")
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix="df-fault."))
+
+    def copy(name):
+        dest = tmp / name
+        subprocess.run(["git", "clone", "-q", str(root), str(dest)], check=True)
+        subprocess.run(["git", "-C", str(dest), "checkout", "-q", commit], check=True)
+        return dest
+
+    try:
+        c = copy("unbroken")
+        code, red, tail = run(c, command, timeout, stage)
+        shutil.rmtree(c, ignore_errors=True)
+        if code != 0:
+            print(f"FAULT-CHECK FAIL: the unbroken copy does not pass (exit {code}); fix that first\n{tail}")
+            return 1
+        results = []
+        for p in sorted(patches, key=lambda p: not p.name.startswith(CONTROLS)):
+            kind = p.stem.split("--", 1)[0]
+            if p.stem in kept:
+                results.append(dict(kept[p.stem], note=kept[p.stem]["note"] or f"kept from {last['commit']}"))
+                print(f"  {'caught':8}{p.stem}  (kept)")
+                continue
+            c = copy(p.stem)
+            ap = git("apply", "--whitespace=nowarn", str(p), cwd=c)
+            if ap.returncode:
+                code, red, note = None, set(), "patch does not apply"
+            else:
+                code, red, _ = run(c, command, timeout, stage)
+                note = "timeout" if code is None else "failed without a named test" if code and not red and kind != "no-service" else ""
+            shutil.rmtree(c, ignore_errors=True)
+            dead = next((set(r["red"]) for r in results if r["class"] == "no-service"), set())
+            if kind not in CONTROLS and len(dead) > 1 and red >= dead:
+                note = "breaks as much as no-service"
+            result = "INVALID" if note else "caught" if code else "MISSED"
+            results.append({"class": kind, "name": p.stem, "result": result, "red": sorted(red), "note": note})
+            print(f"  {result:8}{p.stem}  red: {', '.join(f'R{k}' for k in sorted(red)) or '-'}  {note}", flush=True)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+        shutil.rmtree(lock, ignore_errors=True)
+    real = [r for r in results if r["class"] not in CONTROLS]
+    caught = sum(r["result"] == "caught" for r in real)
+    blank = [r for r in results if r["class"] == "empty-service"]
+    (work / "faults.json").write_text(json.dumps(
+        {"commit": commit, "command": command, "caught": caught, "total": len(real),
+         "faults": [dict(r, red=[]) if r["class"] in CONTROLS else r for r in results],
+         "red_on_empty": sorted({k for r in blank for k in r["red"]})}, indent=1) + "\n")
+    by = {}
+    for r in real:
+        by.setdefault(r["class"], []).append(r["result"] == "caught")
+    print("FAULT-CHECK by class: " + ", ".join(f"{k} {sum(v)}/{len(v)}" for k, v in sorted(by.items())))
+    print(f"FAULT-CHECK: {caught}/{len(real)} caught -> {work / 'faults.json'}")
+    return 0 if all(r["result"] == "caught" for r in results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

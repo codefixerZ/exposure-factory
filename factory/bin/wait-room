@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Wait, as a seat, for the next message to you, and notice when the whole room has gone quiet.
+
+  factory/bin/wait-room <your-handle> [quiet-minutes, default 10]
+
+A seat whose process died comes back by itself but does not pick up the message it was working on, and nobody is told.
+So a coordinating seat ends its turn with this command. It only reads the room. It ends with
+  MESSAGE   (exit 0)  someone has written to you: deal with the message if it came with this output, else end your turn
+  SILENT    (exit 3)  no seat has said or done anything for the given minutes and no stage check is running: the room is
+                      stuck; the last sign of life of every seat is listed
+  WAITING   (exit 4)  50 minutes (or $DF_WAIT_LIMIT seconds) have passed without either: run it again; the quiet time
+                      and the messages counted go on from where this wait stopped
+"""
+import datetime
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import time
+
+
+def iso(text):
+    return datetime.datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+
+
+def running_check(git_dir):
+    """True while a check holds the lock and its process is alive."""
+    state = git_dir / "df-state"
+    lock = pathlib.Path(state.read_text().strip() if state.exists() else git_dir) / "check.lock"
+    try:
+        os.kill(int((lock / "owner").read_text().split()[-1]), 0)
+        return time.time() - lock.stat().st_mtime < 5400  # an older lock is a stuck check, not a running one
+    except (OSError, ValueError, IndexError):
+        return False
+
+
+def main(argv):
+    if not argv or argv[0].startswith("-"):
+        print(__doc__)
+        return 2
+    quiet = float(argv[1]) * 60 if len(argv) > 1 else 600
+    git_dir = pathlib.Path(subprocess.check_output(["git", "rev-parse", "--git-common-dir"], text=True).strip())
+    room = (git_dir / "df-room").read_text().strip()
+    # start-run wrote the ids: a seat may read the room's messages but not its participant list.
+    ids = dict(line.split() for line in (git_dir / "df-ids").read_text().splitlines())
+    me = ids.get(argv[0])
+    if not me:
+        print(f"WAIT-ROOM FAIL: {argv[0]} is not a seat of this room")
+        return 1
+    begun, start, last_check, since = time.time(), time.time(), 0.0, None
+    limit = float(os.environ.get("DF_WAIT_LIMIT") or 3000)
+    # Some harnesses cut a command after ten minutes. A wait that only ran out of time goes on in the next call.
+    note = git_dir / f"df-wait-{argv[0]}"
+    try:
+        saved = json.loads(note.read_text())
+        if begun - saved["ended"] < 180:
+            start, last_check, since = saved["start"], saved["check"], saved["since"]
+    except (OSError, ValueError, KeyError):
+        pass
+    note.unlink(missing_ok=True)
+    while time.time() - begun < limit:
+        try:
+            page = json.loads(subprocess.run(["band", "room", "messages", room, "--json"], capture_output=True, text=True,
+                                             timeout=60).stdout)["messages"]
+        except (ValueError, KeyError, subprocess.TimeoutExpired):
+            time.sleep(15)
+            continue
+        now, seen = time.time(), {}
+        if since is None:
+            # also count a message that came in after this seat's last action, just before the wait began
+            mine = [iso(m["inserted_at"]) for m in page if m["sender_id"] == me and "wait-room" not in (m["content"] or "")]
+            since = min(start, max(mine, default=start))
+        for m in page:
+            at = iso(m["inserted_at"])
+            seen[m["sender_name"]] = max(at, seen.get(m["sender_name"], 0))
+            if at > since and m["message_type"] == "text" and m["sender_id"] != me and f"@[[{me}]]" in (m["content"] or ""):
+                print(f"MESSAGE from {m['sender_name']}: deal with it if it came with this output, else end your turn")
+                return 0
+        if running_check(git_dir):
+            last_check = now
+        if now - max([last_check, start] + list(seen.values())) >= quiet:
+            print(f"SILENT: nothing from any seat for {quiet / 60:g} minutes. Last sign of life:")
+            for name, at in sorted(seen.items(), key=lambda x: x[1]):
+                print(f"  {name}: {(now - at) / 60:.0f} minutes ago")
+            return 3
+        time.sleep(15)
+    if since is not None:
+        note.write_text(json.dumps({"ended": time.time(), "start": start, "check": last_check, "since": since}))
+    print("WAITING: nothing for you yet; run this again")
+    return 4
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

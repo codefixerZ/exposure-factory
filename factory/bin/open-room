@@ -1,0 +1,17 @@
+#!/bin/bash
+# Operator: make a fresh room with the owner and every seat in seats.conf, then run start-run. Posts nothing.
+#   factory/bin/open-room "<room name>" <kickoff-checkout-abs-path> <track>      (run inside the result repository)
+set -eu
+NAME="${1:?usage: open-room <name> <kickoff> <track>}"; KICKOFF="${2:?kickoff checkout}"; TRACK="${3:?track}"
+BIN="$(cd "$(dirname "$0")" && pwd)"
+OWNER="$(band whoami --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["handle"])')"
+LEAD=""; WITH=()
+for h in $(python3 "$BIN/seats.py" list | awk '{print $2}'); do
+  if [ -z "$LEAD" ]; then LEAD="$OWNER/$h"; else WITH+=(--with "$OWNER/$h"); fi
+done
+ROOM="$(band chat new --as "$LEAD" "${WITH[@]}" 2>/dev/null | grep -oE '[0-9a-f]{8}-[0-9a-f-]{27}' | tail -1)"
+[ -n "$ROOM" ] || { echo "OPEN-ROOM FAIL: no room was created"; exit 1; }
+band chat add "$ROOM" "$OWNER" --as "$LEAD" >/dev/null 2>&1
+band room rename "$ROOM" "$NAME" >/dev/null 2>&1
+"$BIN/start-run" "$ROOM" "$KICKOFF" "$TRACK"
+echo "OPEN-ROOM OK: $NAME $ROOM"

@@ -1,0 +1,17 @@
+#!/bin/bash
+# Operator, after the run: write usage.json from the seats' own homes ($DF_STATE/homes). The event command looks only
+# in the operator's home by default and would miss every seat.
+#   factory/bin/usage <kickoff-checkout-abs-path>      (run inside the result repository)
+set -eu
+K="${1:?usage: usage <kickoff-checkout>}"; : "${DF_STATE:?set DF_STATE}"
+ROOT="$(git rev-parse --show-toplevel)"; BIN="$(cd "$(dirname "$0")" && pwd)"; A=()
+while read -r file _ _ ; do
+  h="$(python3 "$BIN/seats.py" field "$file" harness)"
+  case "$h" in
+    claude-code) A+=(--home "$DF_STATE/homes/$file/claude") ;;
+    codex) A+=(--home "$DF_STATE/homes/$file/codex") ;;
+    *) echo "USAGE: $file runs $h, which usage.json cannot hold: report its model, tokens and cost in FACTORY.md" ;;
+  esac
+done < <(python3 "$BIN/seats.py" list)
+[ "${#A[@]}" -gt 0 ] || { echo "USAGE: no Claude Code or Codex seat"; exit 0; }
+cd "$K" && "${DF_PY:-$ROOT/factory/.venv/env/bin/python}" -m harness usage "$ROOT" --out "$ROOT/usage.json" "${A[@]}"

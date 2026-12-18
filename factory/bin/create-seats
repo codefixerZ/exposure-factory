@@ -1,0 +1,45 @@
+#!/bin/bash
+# Create or update every seat in factory/seats.conf in Band Desktop (operator; does not start a run).
+#   factory/bin/create-seats <result-repo-abs-path> [--dry-run]
+# Writes one launcher per seat to $DF_STATE/bin/<seat> (calls seat-run), sets the mandate file as the seat's
+# instructions, switches account grants off, sets a short question timeout. No Band team guidelines are set:
+# they would be standing instructions outside mandates/.
+set -euo pipefail
+BIN="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$BIN/../.." && pwd)"
+RESULT="${1:?usage: create-seats <result-repo-abs-path> [--dry-run]}"; DRY="${2:-}"
+: "${DF_STATE:?set DF_STATE}"
+OWNER="$(band whoami --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["handle"])')"
+GRANTS_OFF=(send_as_owner create_hosted_agents manage_agent_runtimes manage_teams create_chats rename_chats
+            manage_chat_agents manage_chat_people manage_folders delete_folders integrations provider_programs
+            routines contacts)
+mkdir -p "$DF_STATE/bin"
+python3 "$BIN/seats.py" render >/dev/null
+python3 "$BIN/seats.py" preflight || { [ "$DRY" = --dry-run ] || exit 1; }
+while read -r file handle name harness model effort provider; do
+  launcher="$DF_STATE/bin/$file"
+  printf '#!/bin/bash\nexport DF_STATE=%q\nexec %q %q "$@"\n' "$DF_STATE" "$BIN/seat-run" "$file" > "$launcher"
+  chmod +x "$launcher"
+  case "$harness" in
+    claude-code) FLAGS=(--transport claude-code-cli --spawn-command "$launcher" --claude-context-mode local_config
+                        --claude-strict-mcp-config --claude-permission-mode bypassPermissions) ;;
+    codex)       FLAGS=(--transport codex-app-server --spawn-command "$launcher") ;;
+    opencode)    FLAGS=(--transport opencode --spawn-command "$launcher" --spawn-arg acp); model="seat/$model" ;;
+    command-code) FLAGS=(--transport acp --spawn-command "$launcher" --spawn-arg acp)
+                  # Band takes the effort for this transport only as the harness's own option id.
+                  [ "$effort" != - ] && FLAGS+=(--acp-options "{\"effort\":\"$effort\"}") ;;
+  esac
+  FLAGS+=(--runtime-model "$model" --spawn-cwd "$RESULT")
+  [ "$effort" != - ] && [ "$harness" != command-code ] && FLAGS+=(--runtime-effort "$effort")
+  if [ "$DRY" = --dry-run ]; then echo "would set $OWNER/$handle (${name//_/ }): ${FLAGS[*]}"; continue; fi
+  if band list 2>/dev/null | grep -q "^$OWNER/$handle "; then
+    band runtime template set --as "$OWNER/$handle" "${FLAGS[@]}" >/dev/null
+  else
+    band agent create --json --session "$handle" --handle "$handle" --name "${name//_/ }" --tag dark-factory \
+      --cwd "$RESULT" "${FLAGS[@]}" --instructions-stdin < "$REPO/mandates/$file.md" > "$DF_STATE/create-$handle.json"
+  fi
+  band agent instructions set --as "$OWNER/$handle" --instructions-stdin < "$REPO/mandates/$file.md" >/dev/null
+  g=(); for x in "${GRANTS_OFF[@]}"; do g+=(--grant "$x=off"); done
+  band agent access set --as "$OWNER/$handle" "${g[@]}" --chats own >/dev/null
+  band runtime question-timeout 60 --as "$OWNER/$handle" >/dev/null
+  echo "seat $OWNER/$handle ready ($harness, $model)"
+done < <(grep -vE '^\s*(#|$)' "$REPO/factory/seats.conf")

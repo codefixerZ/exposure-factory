@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""Show what is still unproven in a stage, and refuse to close it while something is.
+
+  factory/bin/stage-gate <N>                   everything below; writes factory/work/stage-<N>/coverage.md
+  factory/bin/stage-gate <N> readings <seat>   only compare one seat's readings of the numbers with the Verifier's
+
+check-stage (isolated) and next-stage run it and stop when it fails. It checks, from files only:
+  ledger    every R line has an item; every R line has a spec test `s<N>_r<k>` in stage-<N>/tests/spec/ (one test may
+            name up to 5: s1_r3_r4), or a line `R<k>: <how checked>` in review.md
+  readings  every number in values.md was read by the Verifier and by another seat, and both readings agree.
+            readings/<seat>.md holds one line per number:  V12.1 | <= | 30 | seconds | what it applies to
+            (first cell the id, then one of = < <= > >= ~ or - for "not a rule", number, unit as the spec writes them)
+  faults    factory/bin/fault-check was run; each uncaught fault has a line `fault <name>: <why>` in review.md; each
+            R line with a test was seen red under some fault (empty-service included), or has a line in review.md
+  shipped   review.md has a line `shipped: R1, R4-R6` (or `shipped: none`): what the shipped tests exercise
+"""
+import importlib.machinery
+import importlib.util
+import json
+import pathlib
+import re
+import subprocess
+import sys
+
+sys.dont_write_bytecode = True
+BIN = pathlib.Path(__file__).resolve().parent
+_l = importlib.machinery.SourceFileLoader("df_ledger", str(BIN / "ledger"))
+ledger = importlib.util.module_from_spec(importlib.util.spec_from_loader("df_ledger", _l))
+_l.exec_module(ledger)
+OPS = {"=", "<", "<=", ">", ">=", "~", "-"}
+UNITS = {"sec": "s", "second": "s", "minute": "min", "hour": "h", "hr": "h", "millisecond": "ms", "percent": "%"}
+TEST_LINE = re.compile(r"(def\s+test|\btest\w*\s*\(|\bit\s*\(|func\s+Test)", re.I)
+
+
+def number(x):
+    x = x.strip("` ").lower()
+    x = re.sub(r"(?<=\d)(ms|[smhdx%]|[kmg]i?b)$", "", x)
+    try:
+        return float(ledger.WORDS.get(x, x.replace(",", "")))
+    except ValueError:
+        return x
+
+
+def unit(x):
+    x = x.strip("` ").lower()
+    x = x[:-1] if len(x) > 2 and x.endswith("s") and x != "ms" else x
+    return UNITS.get(x, x)
+
+
+def read_readings(path, probs):
+    out = {}
+    for line in path.read_text().splitlines():
+        c = [x.strip() for x in line.strip().strip("|").split("|")]
+        if not re.fullmatch(r"V\d+\.\d+", c[0]):
+            continue
+        if len(c) < 5 and not (len(c) > 1 and c[1] == "-") or c[1].strip("`") not in OPS:
+            probs.append(f"readings/{path.name}: {c[0]} must be `V | op | number | unit | applies to`")
+            continue
+        op = c[1].strip("`")
+        out[c[0]] = (op,) if op == "-" else (op, number(c[2]), unit(c[3]), c[4])
+    return out
+
+
+def readings(work, seat=None):
+    probs, vals, sentence, at = [], {}, {}, ""
+    for line in (work / "values.md").read_text().splitlines():
+        if line.startswith("**R"):
+            at = line
+        m = re.match(r"- (V\d+\.\d+) `([^`]+)`", line)
+        if m:
+            vals[m.group(1)], sentence[m.group(1)] = number(m.group(2)), at
+    if not vals:
+        return []
+    mine = work / "readings" / "verifier.md"
+    if not mine.exists():
+        return ["readings/verifier.md is missing"]
+    ver = read_readings(mine, probs)
+    files = [work / "readings" / f"{seat}.md"] if seat else \
+        sorted(p for p in (work / "readings").glob("*.md") if p.name != "verifier.md")
+    others = {}
+    for p in files:
+        if not p.exists():
+            return [f"readings/{p.name} is missing"]
+        for v, r in read_readings(p, probs).items():
+            others.setdefault(v, []).append((p.stem, r))
+    todo = [v for v in vals if not seat or v in others]
+    for v in todo:
+        if v not in ver:
+            probs.append(f"{v}: no reading by the Verifier")
+        if v not in others:
+            probs.append(f"{v}: no second reading")
+        for who, r in others.get(v, []):
+            if v in ver and r[:3] != ver[v][:3]:
+                probs.append(f"{v}: {who} reads {r}, verifier reads {ver[v]}\n      {sentence[v]}")
+        for r in [ver.get(v)] + [r for _, r in others.get(v, [])]:
+            if r and len(r) > 1 and r[1] != vals[v]:
+                probs.append(f"{v}: the spec writes {vals[v]}, a reading says {r[1]}")
+                break
+    return probs
+
+
+def r_ids(text):
+    out = set()
+    for a, b in re.findall(r"R(\d+)(?:\s*-\s*R?(\d+))?", text):
+        out |= set(range(int(a), int(b or a) + 1))
+    return out
+
+
+def tests_per_r(folder, stage):
+    """({k: number of tests}, problems) from names holding s<N>_r<k>[_r<k>...]."""
+    count, probs = {}, []
+    for p in sorted(folder.rglob("*")) if folder.is_dir() else []:
+        if not p.is_file() or p.suffix not in (".py", ".js", ".mjs", ".ts", ".go"):
+            continue
+        for line in p.read_text(errors="replace").splitlines():
+            if not TEST_LINE.search(line):
+                continue
+            for m in re.finditer(rf"(?<![a-z0-9])s{stage}((?:_r\d+)+)(?!\d)", line, re.I):
+                ks = [int(x) for x in re.findall(r"\d+", m.group(1))]
+                if len(ks) > 5:
+                    probs.append(f"{p.name}: one test names {len(ks)} requirements (at most 5)")
+                for k in ks:
+                    count[k] = count.get(k, 0) + 1
+    return count, probs
+
+
+def main(argv):
+    if not argv or not argv[0].isdigit():
+        print(__doc__)
+        return 2
+    n = argv[0]
+    root = pathlib.Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip())
+    work, spec_tests = root / f"factory/work/stage-{n}", root / f"stage-{n}/tests/spec"
+    if not (work / "ledger.md").exists():
+        print(f"STAGE-GATE FAIL: no ledger for stage {n}")
+        return 1
+    if not (work / "values.md").exists():
+        ledger.write_values(work)
+    if argv[1:2] == ["readings"]:
+        probs = readings(work, argv[2] if len(argv) > 2 else None)
+        print("\n".join(["READINGS DIFFER:"] + ["  " + p for p in probs]) if probs else "READINGS OK")
+        return 1 if probs else 0
+
+    rows = ledger.ledger_rows(work / "ledger.md")
+    review = (work / "review.md").read_text() if (work / "review.md").exists() else ""
+    by_hand = {int(k) for k in re.findall(r"^\W*R(\d+)\s*:\s*\S", review, re.M)}
+    why = set(re.findall(r"^\W*fault\s+([\w.-]+)\s*:\s*\S", review, re.M))
+    shipped_line = re.search(r"^\W*shipped\s*:\s*(.+)$", review, re.M | re.I)
+    shipped = r_ids(shipped_line.group(1)) if shipped_line else set()
+    tests, probs = tests_per_r(spec_tests, n)
+    if spec_tests.is_dir():
+        t = subprocess.run([sys.executable, str(BIN / "trivial-tests"), str(spec_tests)], capture_output=True, text=True)
+        probs += [x for x in t.stdout.splitlines() if x.startswith("TRIVIAL-TEST:")]
+
+    faults = json.loads((work / "faults.json").read_text()) if (work / "faults.json").exists() else None
+    red, red_on_empty = set(), set()
+    if faults is None:
+        probs.append("faults: factory/bin/fault-check has not been run")
+    else:
+        red = {int(k) for f in faults["faults"] if f["result"] == "caught" for k in f["red"]}
+        red_on_empty = set(faults["red_on_empty"])
+        probs += [f"fault {f['name']} was {f['result']}: add a test, or a `fault {f['name']}: <why>` line in review.md"
+                  for f in faults["faults"] if f["result"] != "caught" and f["name"] not in why]
+        classes = {f["class"] for f in faults["faults"]}
+        controls = {"empty-service", "no-service"}
+        if len(classes - controls) < 5 or not controls <= classes:
+            probs.append(f"faults: need both controls and at least 5 other classes, found {sorted(classes)}")
+    if not shipped_line:
+        probs.append("review.md has no `shipped:` line")
+
+    table = []
+    for k, _, text, item, _, _ in rows:
+        if not item:
+            probs.append(f"R{k} has no work item")
+        if not tests.get(k) and k not in by_hand:
+            probs.append(f"R{k} has NO CHECK: {text[:90]}")
+        elif tests.get(k) and faults is not None and k not in red | red_on_empty and k not in by_hand:
+            probs.append(f"R{k}: its tests were never red under any fault")
+        proof = "red under a fault" if tests.get(k) and k in red else \
+            "only against empty-service" if tests.get(k) and k in red_on_empty else \
+            "by hand" if k in by_hand else "never red" if tests.get(k) else "NO CHECK"
+        rank = ["NO CHECK", "never red", "by hand", "only against empty-service", "red under a fault"].index(proof)
+        table.append((rank, k in shipped, tests.get(k, 0), k, proof, text))
+    probs += readings(work)
+    table.sort()
+    unshipped = sum(1 for t in table if not t[1])
+    caught = f"{faults['caught']}/{faults['total']} faults caught at {faults['commit']}" if faults else "no fault run"
+    head = (f"{len(rows)} requirements: {sum(1 for t in table if t[0] == 0)} without a check, "
+            f"{sum(1 for t in table if t[0] == 1)} never red, {unshipped} not exercised by the shipped tests; {caught}")
+    (work / "coverage.md").write_text(
+        f"# Stage {n} coverage, weakest first\n\n{head}\n\n| R | Proof | Spec tests | In shipped tests | Requirement |\n"
+        "|---|---|---|---|---|\n" + "".join(
+            f"| R{k} | {proof} | {c} | {'yes' if s else 'no'} | {text[:110].replace('|', '/')} |\n"
+            for _, s, c, k, proof, text in table))
+    print(f"STAGE-GATE {n}: {head}")
+    for p in probs[:40]:
+        print("  -", p)
+    if len(probs) > 40:
+        print(f"  ... {len(probs) - 40} more")
+    print(f"STAGE-GATE {'FAIL: ' + str(len(probs)) + ' open' if probs else 'OK'} (factory/work/stage-{n}/coverage.md)")
+    return 1 if probs else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

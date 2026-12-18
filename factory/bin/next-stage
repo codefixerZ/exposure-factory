@@ -1,0 +1,19 @@
+#!/bin/bash
+# Open stage N (N >= 2): the previous folder must be committed and pass stage-gate; tag it final, copy it forward without .git, commit.
+#   factory/bin/next-stage <N>
+set -eu
+N="${1:?usage: next-stage <N>}"; P=$((N-1))
+ROOT="$(git rev-parse --show-toplevel)"; cd "$ROOT"
+[ "$N" -ge 2 ] || { echo "NEXT-STAGE FAIL: stage 1 has no previous folder"; exit 1; }
+[ -d "stage-$P" ] || { echo "NEXT-STAGE FAIL: stage-$P/ does not exist"; exit 1; }
+[ ! -e "stage-$N" ] || { echo "NEXT-STAGE FAIL: stage-$N/ already exists"; exit 1; }
+[ -z "$(git status --porcelain -- "stage-$P")" ] || { echo "NEXT-STAGE FAIL: stage-$P/ has uncommitted changes"; exit 1; }
+factory/bin/stage-gate "$P" || { echo "NEXT-STAGE FAIL: stage $P has unproven requirements"; exit 1; }
+git tag "stage-$P-final" 2>/dev/null || { echo "NEXT-STAGE FAIL: tag stage-$P-final already exists"; exit 1; }
+cp -R "stage-$P" "stage-$N"
+find "stage-$N" -name .git -prune -exec rm -rf {} +
+mkdir -p "factory/work/stage-$N/handoffs"
+date -u +%Y-%m-%dT%H:%M:%SZ > "factory/work/stage-$N/opened-at"
+git add "stage-$N" "factory/work/stage-$N" "factory/work/stage-$P"
+git commit -q -m "stage $N: open (copied from stage-$P-final $(git rev-parse "stage-$P-final"))"
+echo "NEXT-STAGE OK: stage-$P-final=$(git rev-parse "stage-$P-final") stage-$N opened at $(git rev-parse HEAD)"

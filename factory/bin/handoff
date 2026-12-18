@@ -1,0 +1,35 @@
+#!/bin/bash
+# Send a long handoff file to one seat as numbered messages, each with a real @mention:
+#   factory/bin/handoff <handle> <file> <id>      ->  "HANDOFF <id> part i/n" + a slice of the file
+# Splits at blank lines into parts of at most DF_MSG_MAX characters (default 3500). Never summarises.
+set -eu
+BIN="$(cd "$(dirname "$0")" && pwd)"
+TO="${1:?usage: handoff <handle> <file> <id>}"; FILE="${2:?file}"; ID="${3:?id}"
+[ -s "$FILE" ] || { echo "HANDOFF FAIL: $FILE is empty or missing"; exit 1; }
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+python3 - "$FILE" "$TMP" "${DF_MSG_MAX:-3500}" <<'PY'
+import sys, pathlib
+text = pathlib.Path(sys.argv[1]).read_text()
+out, limit = pathlib.Path(sys.argv[2]), int(sys.argv[3])
+parts, cur = [], ""
+for block in text.split("\n\n"):
+    while len(block) > limit:                       # a single huge block: cut at line ends
+        cut = block.rfind("\n", 0, limit)
+        cut = cut if cut > 0 else limit
+        if cur: parts.append(cur); cur = ""
+        parts.append(block[:cut]); block = block[cut:].lstrip("\n")
+    if cur and len(cur) + 2 + len(block) > limit:
+        parts.append(cur); cur = block
+    else:
+        cur = f"{cur}\n\n{block}" if cur else block
+if cur: parts.append(cur)
+for i, p in enumerate(parts, 1):
+    (out / f"{i:03d}").write_text(p)
+PY
+N="$(ls "$TMP" | wc -l | tr -d ' ')"; i=0
+for f in "$TMP"/*; do
+  i=$((i+1))
+  "$BIN/say" "$TO" "HANDOFF $ID part $i/$N
+$(cat "$f")" || exit 1
+done
+echo "HANDOFF $ID sent to $TO in $N part(s)"

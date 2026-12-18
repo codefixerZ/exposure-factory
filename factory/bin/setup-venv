@@ -1,0 +1,13 @@
+#!/bin/bash
+# Python 3.12 + the event harness requirements, all under factory/.venv (git-ignored; nothing system-wide).
+#   factory/bin/setup-venv <kickoff-checkout>
+set -eu
+K="${1:?usage: setup-venv <kickoff-checkout>}"
+F="$(cd "$(dirname "$0")/.." && pwd)"; V="$F/.venv"
+export UV_PYTHON_INSTALL_DIR="$V/python" UV_CACHE_DIR="$V/uv-cache" PLAYWRIGHT_BROWSERS_PATH="$V/ms-playwright"
+uv python install --no-bin 3.12   # no link in ~/.local/bin
+uv venv --python 3.12 --python-preference only-managed "$V/env"
+uv pip install --python "$V/env/bin/python" -r "$K/harness/requirements.txt"
+"$V/env/bin/python" -m playwright install chromium
+"$V/env/bin/python" --version
+( cd "$K" && "$V/env/bin/python" -m harness --help >/dev/null ) && echo "SETUP-VENV OK: $V/env"
