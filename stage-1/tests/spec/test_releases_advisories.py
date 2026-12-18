@@ -82,7 +82,8 @@ class ReleasesAdvisoriesTests(SpecTest):
         ]
         for patch in bad:
             body = {"advisory_id": "Abad", "package": "libz",
-                    "ranges": [{"introduced": None, "fixed": None}], "day": 0}
+                    "ranges": [{"introduced": None, "fixed": None}],
+                    "severity": 50, "likelihood": 50, "day": 0}
             body.update(patch)
             self.err(self.s.post("/advisories", body, token=FEED), 422, "validation_failed")
         for missing in ("severity", "likelihood", "package", "ranges", "day", "advisory_id"):
