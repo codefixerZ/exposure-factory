@@ -1,5 +1,5 @@
 Harness: Antigravity CLI
-Model: gemini-4-neon
+Model: claude-sonnet-5-5
 Effort: medium
 
 # Lead

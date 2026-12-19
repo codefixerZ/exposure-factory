@@ -26,7 +26,8 @@ while read -r file handle name harness model effort provider; do
     opencode)    FLAGS=(--transport opencode --spawn-command "$launcher" --spawn-arg acp); model="seat/$model" ;;
     command-code|antigravity) FLAGS=(--transport acp --spawn-command "$launcher" --spawn-arg acp)
                   # Band takes the effort for this transport only as the harness's own option id.
-                  [ "$effort" != - ] && FLAGS+=(--acp-options "{\"effort\":\"$effort\"}") ;;
+                  opt=effort; [ "$harness" = antigravity ] && opt=thought_level
+                  [ "$effort" != - ] && FLAGS+=(--acp-options "{\"$opt\":\"$effort\"}") ;;
   esac
   FLAGS+=(--runtime-model "$model" --spawn-cwd "$RESULT")
   [ "$effort" != - ] && [ "$harness" != command-code ] && [ "$harness" != antigravity ] && FLAGS+=(--runtime-effort "$effort")
@@ -37,7 +38,7 @@ while read -r file handle name harness model effort provider; do
     band agent create --json --session "$handle" --handle "$handle" --name "${name//_/ }" --tag dark-factory \
       --cwd "$RESULT" "${FLAGS[@]}" --instructions-stdin < "$REPO/mandates/$file.md" > "$DF_STATE/create-$handle.json"
   fi
-  band agent instructions set --as "$OWNER/$handle" --instructions-stdin < "$REPO/mandates/$file.md" >/dev/null
+  band agent instructions set --as "$OWNER/$handle" --instructions-stdin < "$REPO/mandates/$file.md" >/dev/null || echo "note: $handle instructions not set now (no live runtime session)"
   g=(); for x in "${GRANTS_OFF[@]}"; do g+=(--grant "$x=off"); done
   band agent access set --as "$OWNER/$handle" "${g[@]}" --chats own >/dev/null
   band runtime question-timeout 60 --as "$OWNER/$handle" >/dev/null
