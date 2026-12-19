@@ -1,17 +1,25 @@
 #!/usr/bin/env python3
-"""Run the verifier's stage 1 spec-derived tests.
+"""Run the verifier's stage 2 spec-derived tests.
 
-Usage: python3 stage-1/tests/spec/run_spec.py [name-substring]
+Usage: python3 stage-2/tests/spec/run_spec.py [name-substring]
 
-Builds and starts stage-1's Dockerfile when EXPOSURE_BASE_URL is not set.
+Builds and starts stage-2's Dockerfile when EXPOSURE_BASE_URL is not set.
 Prints one unittest line per test; exits non-zero when any test fails.
 """
+import os
 import pathlib
 import sys
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
+REPO_ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE))
+
+# Ensure Playwright browsers path is set when running with factory/.venv
+if "PLAYWRIGHT_BROWSERS_PATH" not in os.environ:
+    pw_dir = REPO_ROOT / "factory" / ".venv" / "ms-playwright"
+    if pw_dir.is_dir():
+        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(pw_dir)
 
 
 def flatten(suite):

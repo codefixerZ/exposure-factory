@@ -1,9 +1,9 @@
-"""Shared support for the verifier's spec-derived Stage 1 tests.
+"""Shared support for the verifier's spec-derived Stage 2 tests.
 
-The tests talk only HTTP to the service described by the Stage 1 spec. When
-EXPOSURE_BASE_URL is set they use that already-running service. Otherwise they
-build and start the stage folder's Dockerfile themselves (the spec delivery
-contract: build the Dockerfile, run the image with -e PORT=<port> and a port
+The tests talk only HTTP (and Playwright for /dashboard) to the service described by the
+Stage 1 and Stage 2 specs. When EXPOSURE_BASE_URL is set they use that already-running
+service. Otherwise they build and start the stage-2 Dockerfile themselves (the spec
+delivery contract: build the Dockerfile, run the image with -e PORT=<port> and a port
 mapping, and exercise only its HTTP behaviour).
 """
 from __future__ import annotations
@@ -42,9 +42,11 @@ class Response:
 
 
 class Service:
-    def __init__(self) -> None:
-        self.base_url = os.environ.get("EXPOSURE_BASE_URL", "").rstrip("/")
+    def __init__(self, stage_dir: Path | None = None, base_url_override: str | None = None) -> None:
+        self.base_url = (base_url_override if base_url_override is not None
+                         else os.environ.get("EXPOSURE_BASE_URL", "")).rstrip("/")
         self.managed = not bool(self.base_url)
+        self.stage_dir = stage_dir
         self.container: str | None = None
         self.image: str | None = None
         self.host = "127.0.0.1"
@@ -53,14 +55,15 @@ class Service:
         self._cleaned = False
         if self.managed:
             self._start_container()
+            self.base_url = f"http://{self.host}:{self.port}"
         else:
             parts = urlsplit(self.base_url)
             self.host = parts.hostname or "127.0.0.1"
             self.port = parts.port or (443 if parts.scheme == "https" else 80)
 
     def _start_container(self) -> None:
-        stage1 = Path(__file__).resolve().parents[2]
-        dockerfile = stage1 / "Dockerfile"
+        stage_dir = self.stage_dir or Path(__file__).resolve().parents[2]
+        dockerfile = stage_dir / "Dockerfile"
         if not dockerfile.exists():
             raise RuntimeError(f"no Dockerfile at {dockerfile}")
         suffix = f"{os.getpid()}-{uuid.uuid4().hex[:8]}"
@@ -68,7 +71,7 @@ class Service:
         self.image = tag
         self.container = f"exposure-spec-{suffix}"
         build = subprocess.run(
-            ["docker", "build", "-q", "-t", tag, str(stage1)],
+            ["docker", "build", "-q", "-t", tag, str(stage_dir)],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
         if build.returncode != 0:
@@ -224,6 +227,7 @@ def standard_reset_body() -> dict:
 
 
 _SERVICE: Service | None = None
+_STAGE1_SERVICE: Service | None = None
 
 
 def svc() -> Service:
@@ -231,6 +235,19 @@ def svc() -> Service:
     if _SERVICE is None:
         _SERVICE = Service()
     return _SERVICE
+
+
+def stage1_svc() -> Service:
+    """Start (once) the frozen stage-1 service container for stage-1 -> stage-2 upgrade tests."""
+    global _STAGE1_SERVICE
+    if _STAGE1_SERVICE is None:
+        prev_url = os.environ.get("EXPOSURE_STAGE1_BASE_URL", "").strip()
+        if prev_url:
+            _STAGE1_SERVICE = Service(base_url_override=prev_url)
+        else:
+            repo_root = Path(__file__).resolve().parents[3]
+            _STAGE1_SERVICE = Service(stage_dir=repo_root / "stage-1", base_url_override="")
+    return _STAGE1_SERVICE
 
 
 def reset_standard() -> Service:
@@ -289,24 +306,53 @@ class SpecTest(unittest.TestCase):
 
     # -- HTTP shortcuts -----------------------------------------------------
     def release(self, package: str = "libz", version: str = "1.0.0", day: int = 0,
-                token: str = FEED, key="auto", expect: int = 201) -> Response:
-        resp = self.s.post("/releases", {"package": package, "version": version, "day": day},
-                           token=token, key=key)
+                token: str = FEED, key="auto", expect: int = 201,
+                ecosystem: str | None = None) -> Response:
+        body = {"package": package, "version": version, "day": day}
+        if ecosystem is not None:
+            body["ecosystem"] = ecosystem
+        resp = self.s.post("/releases", body, token=token, key=key)
         self.assertEqual(resp.status, expect,
-                         f"release {package} {version} day {day}: {resp.status} {resp.text()[:400]}")
+                         f"release {ecosystem or 'plain'} {package} {version} day {day}: "
+                         f"{resp.status} {resp.text()[:400]}")
         return resp
 
     def advisory(self, advisory_id: str = "A1", package: str = "libz", ranges=None,
                  severity: int = 50, likelihood: int = 0, day: int = 0,
-                 token: str = FEED, key="auto", expect: int = 201) -> Response:
+                 token: str = FEED, key="auto", expect: int = 201,
+                 ecosystem: str | None = None) -> Response:
         if ranges is None:
             ranges = [{"introduced": "1.0.0", "fixed": "1.2.0"}]
-        resp = self.s.post("/advisories", {
+        body = {
             "advisory_id": advisory_id, "package": package, "ranges": ranges,
             "severity": severity, "likelihood": likelihood, "day": day,
-        }, token=token, key=key)
+        }
+        if ecosystem is not None:
+            body["ecosystem"] = ecosystem
+        resp = self.s.post("/advisories", body, token=token, key=key)
         self.assertEqual(resp.status, expect,
                          f"advisory {advisory_id}: {resp.status} {resp.text()[:400]}")
+        return resp
+
+    def yank(self, package: str = "libz", version: str = "1.0.0", day: int = 0,
+             ecosystem: str | None = None, token: str = FEED, key="auto",
+             expect: int = 200) -> Response:
+        body = {"package": package, "version": version, "day": day}
+        if ecosystem is not None:
+            body["ecosystem"] = ecosystem
+        resp = self.s.post("/yanks", body, token=token, key=key)
+        self.assertEqual(resp.status, expect,
+                         f"yank {ecosystem or 'plain'} {package} {version} day {day}: "
+                         f"{resp.status} {resp.text()[:400]}")
+        return resp
+
+    def freeze(self, deployment_id: str = "d1", from_day: int = 0, until_day: int = 0,
+               day: int = 0, token: str = OPS, key="auto", expect: int = 201) -> Response:
+        body = {"deployment_id": deployment_id, "from": from_day, "until": until_day, "day": day}
+        resp = self.s.post("/freezes", body, token=token, key=key)
+        self.assertEqual(resp.status, expect,
+                         f"freeze {deployment_id} [{from_day},{until_day}] day {day}: "
+                         f"{resp.status} {resp.text()[:400]}")
         return resp
 
     def flag(self, advisory_id: str = "A1", day: int = 0, token: str = FEED,
