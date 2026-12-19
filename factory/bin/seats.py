@@ -20,7 +20,7 @@ RULES = REPO / "factory" / "team-rules.md"
 MANDATES = REPO / "mandates"
 COLUMNS = ("file", "handle", "name", "harness", "model", "effort", "provider")
 HARNESS_NAMES = {"claude-code": "Claude Code", "codex": "Codex", "opencode": "OpenCode",
-                 "command-code": "Command Code"}
+                 "command-code": "Command Code", "antigravity": "Antigravity CLI"}
 BEGIN, END = "<!-- team-rules:begin -->", "<!-- team-rules:end -->"
 
 
@@ -122,10 +122,17 @@ def secrets(name):
     path = pathlib.Path(state) / "secrets" / f"{name}.env"
     if not path.is_file():
         return [f"{name}: {path} is missing (DF_BASE_URL=... and DF_API_KEY=...)"]
-    plan = re.search(r"^(?:export )?DF_AUTH=(chatgpt|commandcode)\s*$", path.read_text(), re.M)
+    plan = re.search(r"^(?:export )?DF_AUTH=(chatgpt|commandcode|antigravity)\s*$", path.read_text(), re.M)
     row = next(s for s in seats() if s["file"] == name)
     if row["harness"] == "command-code" and not (plan and plan[1] == "commandcode"):
         return [f"{name}: the command-code harness needs DF_AUTH=commandcode in {path}"]
+    if row["harness"] == "antigravity" or (plan and plan[1] == "antigravity"):
+        # The Antigravity CLI keeps its Google sign-in in the macOS keychain; there is no login file to check.
+        found = [] if row["harness"] == "antigravity" and plan and plan[1] == "antigravity" else [
+            f"{name}: the antigravity harness and DF_AUTH=antigravity go together"]
+        if path.stat().st_mode & 0o077:
+            found.append(f"{name}: {path} is readable by others; run: chmod 600 {path}")
+        return found
     if plan:
         needs = {"chatgpt": "codex", "commandcode": "command-code"}[plan[1]]
         found = [] if row["harness"] == needs else [f"{name}: DF_AUTH={plan[1]} needs the {needs} harness"]
@@ -160,7 +167,9 @@ def isolation():
                     "codex/AGENTS.md", "codex/memories", "codex/prompts",
                     "xdg/config/opencode/AGENTS.md", "xdg/config/opencode/agent", "xdg/config/opencode/command",
                     "home/.commandcode/AGENTS.md", "home/.commandcode/skills", "home/.commandcode/agents",
-                    "home/.commandcode/taste", "home/.commandcode/plugins", "home/.agents", "home/.claude"):
+                    "home/.commandcode/taste", "home/.commandcode/plugins", "home/.agents", "home/.claude",
+                    "home/.gemini/GEMINI.md", "home/.gemini/AGENTS.md", "home/.gemini/antigravity-cli/skills",
+                    "home/.gemini/antigravity-cli/plugins", "home/.gemini/antigravity-cli/knowledge"):
             p = home / rel
             if p.exists() and (p.is_file() or any(p.iterdir())):
                 found.append(f"{seat['file']}: {p} exists; seat homes must start empty (factory/bin/reset-homes)")
@@ -169,7 +178,7 @@ def isolation():
             found.append(f"{seat['file']}: saved memory under {projects}; run factory/bin/reset-homes")
     # Repo-level instruction files: only mandates/ may hold standing instructions.
     for name in ("CLAUDE.md", "AGENTS.md", "CLAUDE.local.md", ".claude", ".codex", ".opencode", "opencode.json",
-                 ".commandcode"):
+                 ".commandcode", "GEMINI.md", ".gemini", ".agent", ".agents"):
         for p in [REPO, *REPO.parents]:
             if (p / name).exists() and p != pathlib.Path.home():
                 found.append(f"{p / name} would be loaded by a seat; remove or move it into mandates/")

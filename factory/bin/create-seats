@@ -24,12 +24,12 @@ while read -r file handle name harness model effort provider; do
                         --claude-strict-mcp-config --claude-permission-mode bypassPermissions) ;;
     codex)       FLAGS=(--transport codex-app-server --spawn-command "$launcher") ;;
     opencode)    FLAGS=(--transport opencode --spawn-command "$launcher" --spawn-arg acp); model="seat/$model" ;;
-    command-code) FLAGS=(--transport acp --spawn-command "$launcher" --spawn-arg acp)
+    command-code|antigravity) FLAGS=(--transport acp --spawn-command "$launcher" --spawn-arg acp)
                   # Band takes the effort for this transport only as the harness's own option id.
                   [ "$effort" != - ] && FLAGS+=(--acp-options "{\"effort\":\"$effort\"}") ;;
   esac
   FLAGS+=(--runtime-model "$model" --spawn-cwd "$RESULT")
-  [ "$effort" != - ] && [ "$harness" != command-code ] && FLAGS+=(--runtime-effort "$effort")
+  [ "$effort" != - ] && [ "$harness" != command-code ] && [ "$harness" != antigravity ] && FLAGS+=(--runtime-effort "$effort")
   if [ "$DRY" = --dry-run ]; then echo "would set $OWNER/$handle (${name//_/ }): ${FLAGS[*]}"; continue; fi
   if band list 2>/dev/null | grep -q "^$OWNER/$handle "; then
     band runtime template set --as "$OWNER/$handle" "${FLAGS[@]}" >/dev/null

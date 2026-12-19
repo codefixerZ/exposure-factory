@@ -1,6 +1,5 @@
-Harness: Codex
-Model: deepseek-v4.1-flash-1214
-Effort: high
+Harness: Antigravity CLI
+Model: gemini-4-neon-medium
 
 # Verifier
 

@@ -19,7 +19,7 @@ BIN="$(cd "$(dirname "$0")" && pwd)"
 SEAT="${1:?usage: seat-run <seat-file> [args...]}"; shift
 : "${DF_STATE:?DF_STATE must point outside the repo}"
 # Nothing about providers or the operator's own agent sessions is inherited.
-for v in $(env | grep -oE '^(ANTHROPIC|OPENAI|OPENCODE|CODEX|CLAUDE|CLAUDECODE|COMMANDCODE|COMMAND_CODE|CMD_|DF_API|DF_BASE|DF_AUTH)[A-Z0-9_]*'); do unset "$v"; done
+for v in $(env | grep -oE '^(ANTHROPIC|OPENAI|OPENCODE|CODEX|CLAUDE|CLAUDECODE|COMMANDCODE|COMMAND_CODE|CMD_|GEMINI|GOOGLE_API|GOOGLE_GENAI|DF_API|DF_BASE|DF_AUTH)[A-Z0-9_]*'); do unset "$v"; done
 [ -f "$DF_STATE/machine.env" ] && . "$DF_STATE/machine.env"
 H="$(python3 "$BIN/seats.py" field "$SEAT" harness)" || exit 1
 MODEL="$(python3 "$BIN/seats.py" field "$SEAT" model)"
@@ -39,6 +39,10 @@ elif [ "$AUTH" = commandcode ] || [ "$H" = command-code ]; then
   LOGIN="$DF_STATE/secrets/commandcode/auth.json"
   [ -s "$LOGIN" ] || { echo "seat-run: $SEAT: no Command Code login linked at $LOGIN" >&2; exit 2; }
   BASE="Command Code plan"; KEY=unused
+elif [ "$AUTH" = antigravity ] || [ "$H" = antigravity ]; then
+  [ "$AUTH" = antigravity ] && [ "$H" = antigravity ] || {
+    echo "seat-run: $SEAT: the antigravity harness and DF_AUTH=antigravity go together" >&2; exit 2; }
+  BASE="Google AI plan (Antigravity sign-in)"; KEY=unused
 fi
 if [ -z "$BASE" ] || [ -z "$KEY" ] || [ -z "$MODEL" ] || [ "$MODEL" = UNSET ]; then
   echo "seat-run: $SEAT is not configured: needs a model in factory/seats.conf, and DF_BASE_URL and DF_API_KEY in $SECRETS" >&2
@@ -48,7 +52,7 @@ if [ "${1:-}" = --check ]; then echo "$SEAT: $H, model $MODEL, effort ${EFFORT:-
 if [ "${1:-}" = --hello ]; then
   ASK="Run the shell command: echo seat-\$((40+2)). Then reply with its output and stop."
   case "$H" in claude-code) set -- -p "$ASK" --permission-mode bypassPermissions ;; codex) set -- exec "$ASK" ;;
-    command-code) set -- -p "$ASK" --yolo --trust ;; *) set -- run "$ASK" ;; esac
+    command-code) set -- -p "$ASK" --yolo --trust ;; antigravity) set -- -p "$ASK" ;; *) set -- run "$ASK" ;; esac
 fi
 # Every commit names the seat that made it.
 MAIL="$SEAT@factory.invalid"
@@ -164,5 +168,25 @@ PY
       set -- "$@" --model "$MODEL" --skip-onboarding --no-skills --no-plugins --no-auto-update
     fi
     exec "${DF_COMMANDCODE_BIN:-commandcode}" "$@" ;;
+  antigravity)
+    # Like command-code, this CLI follows HOME. Its Google sign-in lives in the login keychain, which is linked in;
+    # nothing else of the operator's (rules, skills, plugins, knowledge, MCP servers) is.
+    export JAM_CONFIG_DIR="${JAM_CONFIG_DIR:-$HOME/.jam}"
+    REAL_HOME="$HOME"; export HOME="$HOME_DIR/home"; mkdir -p "$HOME/Library" "$HOME/.gemini/antigravity-cli"
+    ln -sfn "$REAL_HOME/Library/Keychains" "$HOME/Library/Keychains"
+    export AGY_CLI_DISABLE_AUTO_UPDATE=true
+    export DF_WAIT_LIMIT=540
+    KICK="$(cat "$(git rev-parse --git-common-dir 2>/dev/null)/df-kickoff" 2>/dev/null || cat "$DF_STATE/df-kickoff" 2>/dev/null)"
+    RES="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+    python3 - "$HOME/.gemini/antigravity-cli/settings.json" "$RES" "$DF_STATE/checks" /tmp /private/tmp "${TMPDIR:-/tmp}" ${KICK:+"$KICK"} <<'PY'
+import json, os, sys
+dirs = sorted({d for p in sys.argv[2:] for d in (p.rstrip("/"), os.path.realpath(p))})
+json.dump({"trustedWorkspaces": dirs}, open(sys.argv[1], "w"), indent=1)
+PY
+    ADD=(--add-dir "$DF_STATE/checks" --add-dir /tmp); [ -n "$KICK" ] && ADD+=(--add-dir "$KICK")
+    FL=(--dangerously-skip-permissions "${ADD[@]}")
+    if [ "${1:-}" = acp ]; then shift; exec "${DF_AGY_BIN:-agy}" acp "${FL[@]}" --disable-telemetry --include-default-customizations=false "$@"; fi
+    [ "${1:-}" = -p ] && set -- "$@" --model "$MODEL" --disable-slash-commands --output-format text --print-timeout 300s
+    exec "${DF_AGY_BIN:-agy}" "$@" "${FL[@]}" ;;
   *) echo "seat-run: unknown harness $H for $SEAT" >&2; exit 2 ;;
 esac
