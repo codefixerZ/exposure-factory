@@ -6,8 +6,8 @@ Format: `V<k>.<i> | op | number | unit | what it applies to`. `-` in the op colu
 |---|---|---|---|---|
 | V1.1 | - | - | - | cross-reference to section 3 |
 | V1.2 | - | - | - | cross-reference to section 9 of stage-1.md |
-| V2.1 | = | 6 | parts | number of parts in stage 2 |
-| V5.1 | = | 2 | packages | libz in wren and libz in crane are two packages |
+| V2.1 | - | - | - | prose count of six parts in stage 2 |
+| V5.1 | - | - | - | illustrative example of two packages |
 | V9.1 | - | - | - | cross-reference to section 1 |
 | V9.2 | - | - | - | cross-reference to section 14 |
 | V11.1 | - | - | - | release example version |
@@ -19,9 +19,9 @@ Format: `V<k>.<i> | op | number | unit | what it applies to`. `-` in the op colu
 | V16.1 | - | - | - | two versions are the same version (definition) |
 | V19.1 | <= | 9 | digits | maximum digits in a number |
 | V19.2 | - | - | - | no leading zero |
-| V19.3 | >= | 0 | - | 0 itself is an allowed number |
+| V19.3 | >= | 0 | number | 0 itself is allowed as a number |
 | V20.1 | - | - | - | cross-reference to string ordering in section 3 |
-| V21.1 | = | 3 | components | plain MAJOR.MINOR.PATCH components |
+| V21.1 | - | - | - | cross-reference to section 3 |
 | V21.2 | = | 3 | numbers | plain MAJOR.MINOR.PATCH numbers |
 | V24.1 | - | - | - | identifier first character class 0-9 |
 | V24.2 | - | - | - | identifier first character class 9/A-Z/a-z |
@@ -53,7 +53,7 @@ Format: `V<k>.<i> | op | number | unit | what it applies to`. `-` in the op colu
 | V43.1 | - | - | - | crane versions compare by epoch, upstream, revision |
 | V44.1 | - | - | - | two parts compare by alternating runs |
 | V45.1 | - | - | - | two digit runs compare as numbers |
-| V45.2 | = | 0 | - | empty digit run is 0 |
+| V45.2 | = | 0 | digit run value | empty digit run is 0 |
 | V46.1 | - | - | - | non-digit run ordering ~ < end < letter < . < + |
 | V49.1 | - | - | - | cross-reference to rule 3 |
 | V49.2 | - | - | - | cross-reference to rule 4 |
@@ -82,5 +82,5 @@ Format: `V<k>.<i> | op | number | unit | what it applies to`. `-` in the op colu
 | V75.1 | = | 5 | fields | summary has five fields |
 | V76.1 | = | 5 | options | ecosystem select has five options |
 | V76.2 | = | 4 | ecosystems | four ecosystems plus empty string |
-| V77.1 | = | 50 | exposures | dashboard shows the first 50 exposures |
+| V77.1 | <= | 50 | exposures | dashboard shows up to the first 50 exposures |
 | V84.1 | - | - | - | cross-reference to section 14 |
