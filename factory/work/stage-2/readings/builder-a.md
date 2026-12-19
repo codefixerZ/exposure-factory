@@ -17,7 +17,7 @@ values before opening any other seat's readings file.
 | V11.4 | - | - | - | plan upgrade example version |
 | V12.1 | - | - | - | cross-reference to section 3 of stage-1.md |
 | V15.1 | <= | 64 | characters | version text maximum length before 422 validation_failed |
-| V16.1 | = | 2 | versions | two versions are the same version when neither is older |
+| V16.1 | - | - | - | prose: two versions are the same version when neither is older |
 | V19.1 | <= | 9 | digits | a number has at most 9 digits |
 | V19.2 | - | - | - | a number has no leading zero |
 | V19.3 | >= | 0 | number | 0 itself is allowed as a number |
@@ -26,10 +26,10 @@ values before opening any other seat's readings file.
 | V21.2 | = | 3 | numbers | plain version has three numbers separated by dots |
 | V24.1 | - | - | - | identifier allowed digit characters 0-9 (start) |
 | V24.2 | - | - | - | identifier allowed digit characters 0-9 (end) |
-| V26.1 | = | 2 | versions | pair of wren versions compared |
-| V29.1 | = | 2 | pre-releases | pair of pre-releases compared identifier by identifier |
-| V29.2 | = | 2 | identifiers | two numeric identifiers compare as numbers |
-| V29.3 | = | 2 | identifiers | two alphanumeric identifiers compare as strings |
+| V26.1 | - | - | - | prose: pair of wren versions compared |
+| V29.1 | - | - | - | prose: pair of pre-releases compared identifier by identifier |
+| V29.2 | - | - | - | prose: two numeric identifiers compare as numbers |
+| V29.3 | - | - | - | prose: two alphanumeric identifiers compare as strings |
 | V31.1 | - | - | - | illustrative heron version 2.0 |
 | V31.2 | - | - | - | illustrative heron version 1.4.2 |
 | V31.3 | - | - | - | illustrative heron version 1!0.3 |
@@ -38,8 +38,8 @@ values before opening any other seat's readings file.
 | V31.6 | - | - | - | illustrative heron version 3.1.dev0 |
 | V32.1 | = | 0 | epoch | heron version without an epoch has epoch 0 |
 | V33.1 | <= | 5 | numbers | heron release is one to five numbers separated by dots |
-| V35.1 | = | 2 | versions | pair of heron versions compared |
-| V39.1 | = | 2 | suffixes | two suffixes of the same kind compare by their number |
+| V35.1 | - | - | - | prose: pair of heron versions compared |
+| V39.1 | - | - | - | prose: two suffixes of the same kind compare by their number |
 | V40.1 | - | - | - | illustrative crane version 1.2 |
 | V40.2 | - | - | - | illustrative crane version 1.2-3 |
 | V40.3 | - | - | - | illustrative crane version revision 3 |
@@ -51,11 +51,11 @@ values before opening any other seat's readings file.
 | V41.2 | - | - | - | crane part allowed digit characters 0-9 (end) |
 | V41.3 | <= | 9 | digits | a run of digits in a crane upstream or revision is at most 9 digits long |
 | V42.1 | = | 0 | revision | crane version without a revision has revision 0 |
-| V43.1 | = | 2 | versions | pair of crane versions compared |
-| V44.1 | = | 2 | parts | two crane parts compare by alternating runs |
-| V45.1 | = | 2 | digit runs | two digit runs compare as numbers |
+| V43.1 | - | - | - | prose: pair of crane versions compared |
+| V44.1 | - | - | - | prose: two crane parts compare by alternating runs |
+| V45.1 | - | - | - | prose: two digit runs compare as numbers |
 | V45.2 | = | 0 | digit run value | an empty digit run compares as 0 |
-| V46.1 | = | 2 | non-digit runs | two non-digit runs compare character by character |
+| V46.1 | - | - | - | prose: two non-digit runs compare character by character |
 | V53.1 | - | - | - | yank example day |
 | V53.2 | = | 200 | status | successful POST /yanks response status |
 | V53.3 | - | - | - | yank example release version |
