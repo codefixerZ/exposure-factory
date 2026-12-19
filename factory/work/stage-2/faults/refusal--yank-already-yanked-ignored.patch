@@ -1,0 +1,13 @@
+diff --git a/stage-2/core.py b/stage-2/core.py
+index 7aa907c..251bb03 100644
+--- a/stage-2/core.py
++++ b/stage-2/core.py
+@@ -1534,7 +1534,7 @@ class Store:
+             if canonical not in table:
+                 raise ApiError(409, "unknown_release", "unknown release")
+             if canonical in self.yanks.get((ecosystem, package), {}):
+-                raise ApiError(409, "already_yanked", "release already yanked")
++                pass
+             release_text = table[canonical]
+             payload = {"ecosystem": ecosystem, "package": package,
+                        "version": release_text, "day": data["day"]}

@@ -1,0 +1,12 @@
+diff --git a/stage-2/dashboard.html b/stage-2/dashboard.html
+index 652dcac..ec3453b 100644
+--- a/stage-2/dashboard.html
++++ b/stage-2/dashboard.html
+@@ -474,7 +474,6 @@
+   }
+ 
+   function showError(message) {
+-    clearFleet();
+     errorBox.textContent = message;
+     errorBox.hidden = false;
+     statusLine.textContent = "";

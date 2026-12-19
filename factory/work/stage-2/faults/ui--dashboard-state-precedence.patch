@@ -1,0 +1,14 @@
+diff --git a/stage-2/dashboard.html b/stage-2/dashboard.html
+index 652dcac..8a733ee 100644
+--- a/stage-2/dashboard.html
++++ b/stage-2/dashboard.html
+@@ -486,8 +486,8 @@
+   }
+ 
+   function stateOf(exposure) {
+-    if (exposure.exploited) { return "exploited"; }
+     if (exposure.overdue) { return "overdue"; }
++    if (exposure.exploited) { return "exploited"; }
+     return "open";
+   }
+ 

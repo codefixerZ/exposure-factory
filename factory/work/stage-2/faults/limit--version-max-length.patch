@@ -1,0 +1,13 @@
+diff --git a/stage-2/versions.py b/stage-2/versions.py
+index 32b5fd9..7d2d222 100644
+--- a/stage-2/versions.py
++++ b/stage-2/versions.py
+@@ -34,7 +34,7 @@ def validate_ecosystem(value: Any) -> str:
+     return value
+ 
+ 
+-_LONGEST = 64
++_LONGEST = 128
+ _N = r"(?:0|[1-9][0-9]{0,8})"
+ _PLAIN = re.compile(rf"({_N})\.({_N})\.({_N})")
+ _WREN = re.compile(

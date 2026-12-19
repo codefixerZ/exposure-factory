@@ -1,0 +1,13 @@
+diff --git a/stage-2/core.py b/stage-2/core.py
+index 7aa907c..40e4ead 100644
+--- a/stage-2/core.py
++++ b/stage-2/core.py
+@@ -1180,7 +1180,7 @@ class Store:
+ 
+     def eligible(self, deployment_id: str, day: int) -> bool:
+         with self._lock:
+-            return self.windowed(deployment_id, day) and not self.is_frozen(deployment_id, day)
++            return self.windowed(deployment_id, day)
+ 
+     def exposure_weight(self, exposure_row: dict, day: int) -> int:
+         with self._lock:

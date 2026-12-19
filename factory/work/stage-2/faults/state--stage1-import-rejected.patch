@@ -1,0 +1,13 @@
+diff --git a/stage-2/core.py b/stage-2/core.py
+index 7aa907c..fb3a5db 100644
+--- a/stage-2/core.py
++++ b/stage-2/core.py
+@@ -1016,7 +1016,7 @@ class Store:
+         with self._lock:
+             if not isinstance(doc, dict) or set(doc) != {"format", "checksum", "payload"}:
+                 raise _fail("invalid export document")
+-            if doc.get("format") not in (FORMAT, STAGE1_FORMAT):
++            if doc.get("format") != FORMAT:
+                 raise _fail("invalid export document")
+             try:
+                 self._load_payload(doc)

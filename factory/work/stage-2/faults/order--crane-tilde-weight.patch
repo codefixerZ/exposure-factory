@@ -1,0 +1,13 @@
+diff --git a/stage-2/versions.py b/stage-2/versions.py
+index 32b5fd9..ac27593 100644
+--- a/stage-2/versions.py
++++ b/stage-2/versions.py
+@@ -91,7 +91,7 @@ def _parse_heron(text: str) -> tuple:
+ 
+ 
+ def _crane_char_weight(char: str) -> int:
+-    return {"~": -1, ".": 300, "+": 301}.get(char, ord(char))
++    return {"~": 1, ".": 300, "+": 301}.get(char, ord(char))
+ 
+ 
+ def _crane_part(text: str) -> tuple:

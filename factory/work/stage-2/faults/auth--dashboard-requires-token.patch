@@ -1,0 +1,13 @@
+diff --git a/stage-2/http_api.py b/stage-2/http_api.py
+index 0d4a7f7..5d13efd 100644
+--- a/stage-2/http_api.py
++++ b/stage-2/http_api.py
+@@ -66,7 +66,7 @@ def _canonical_hash(body) -> str:
+ # (method, pattern, allowed caller kinds or None for public routes, route name)
+ _ROUTES = (
+     ("GET", ("health",), None, "health"),
+-    ("GET", ("dashboard",), None, "dashboard"),
++    ("GET", ("dashboard",), ("ops",), "dashboard"),
+     ("GET", ("_test", "export"), None, "export"),
+     ("POST", ("_test", "reset"), None, "reset"),
+     ("POST", ("_test", "import"), None, "import"),

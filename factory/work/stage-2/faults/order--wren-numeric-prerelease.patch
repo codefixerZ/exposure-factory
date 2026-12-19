@@ -1,0 +1,16 @@
+diff --git a/stage-2/versions.py b/stage-2/versions.py
+index 32b5fd9..2fe6085 100644
+--- a/stage-2/versions.py
++++ b/stage-2/versions.py
+@@ -72,9 +72,9 @@ def _parse_wren(text: str) -> tuple:
+         if identifier.isdigit():
+             if not re.fullmatch(_N, identifier):
+                 raise _fail("invalid wren pre-release identifier")
+-            identifiers.append((1, int(identifier)))
++            identifiers.append((0, int(identifier)))
+         else:
+-            identifiers.append((0, identifier))
++            identifiers.append((1, identifier))
+     return (core, 0, tuple(identifiers))
+ 
+ 
