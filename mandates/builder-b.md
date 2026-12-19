@@ -1,5 +1,6 @@
 Harness: Antigravity CLI
-Model: gemini-4-neon-medium
+Model: gemini-4-neon
+Effort: medium
 
 # Builder B
 

@@ -186,6 +186,7 @@ PY
     ADD=(--add-dir "$DF_STATE/checks" --add-dir /tmp); [ -n "$KICK" ] && ADD+=(--add-dir "$KICK")
     FL=(--dangerously-skip-permissions "${ADD[@]}")
     if [ "${1:-}" = acp ]; then shift; exec "${DF_AGY_BIN:-agy}" acp "${FL[@]}" --disable-telemetry --include-default-customizations=false "$@"; fi
+    [ "${1:-}" = -p ] && [ -n "$EFFORT" ] && [ "$EFFORT" != - ] && set -- "$@" --effort "$EFFORT"
     [ "${1:-}" = -p ] && set -- "$@" --model "$MODEL" --disable-slash-commands --output-format text --print-timeout 300s
     exec "${DF_AGY_BIN:-agy}" "$@" "${FL[@]}" ;;
   *) echo "seat-run: unknown harness $H for $SEAT" >&2; exit 2 ;;
