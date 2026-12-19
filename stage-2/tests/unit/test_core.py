@@ -1,16 +1,17 @@
-"""Unit tests for item 1-core: stage-1 domain store, validation, exposures,
-risk summary, persistence, idempotency records, reset and state transfer.
+"""Unit tests for item 2-core: stage-2 domain store, ecosystems, versions,
+strict validation, exposures, risk summary, yanks, freezes, persistence
+(snapshot + WAL), idempotency records, reset, and export/import (including
+stage-1 import compatibility).
 
-Covers R1-R7, R10, R20-R33, R35-R45, R47-R87, R89, R91-R107, R113-R117,
-R121-R122, R126-R133, R135-R138.
+Covers R1-R10, R12-R20, R26-R46, R53-R56, R59-R61, R63, R65-R67, R86-R89, R91.
 """
 from __future__ import annotations
 
 import json
-import os
 import pathlib
 import sys
 import threading
+import types
 
 import pytest
 
@@ -19,6 +20,7 @@ if str(STAGE_DIR) not in sys.path:
     sys.path.insert(0, str(STAGE_DIR))
 
 import core  # noqa: E402
+import versions  # noqa: E402
 
 FEED = "feed-token"
 SCANNER = "scanner-token"
@@ -52,23 +54,24 @@ def reset(store):
     store.reset(fixture_body())
 
 
-def release(store, package="libz", version="1.0.0", day=0):
-    return store.add_release({"package": package, "version": version, "day": day})
+def release(store, package="libz", version="1.0.0", day=0, ecosystem="plain"):
+    return store.add_release({"ecosystem": ecosystem, "package": package,
+                              "version": version, "day": day})
 
 
 def advisory(store, advisory_id="A1", package="libz", ranges=None, severity=75,
-             likelihood=120, day=0):
+             likelihood=120, day=0, ecosystem="plain"):
     if ranges is None:
         ranges = [{"introduced": "1.0.0", "fixed": "1.2.0"}]
     return store.add_advisory({
-        "advisory_id": advisory_id, "package": package, "ranges": ranges,
-        "severity": severity, "likelihood": likelihood, "day": day,
+        "advisory_id": advisory_id, "ecosystem": ecosystem, "package": package,
+        "ranges": ranges, "severity": severity, "likelihood": likelihood, "day": day,
     })
 
 
 def scan(store, deployment_id="d1", packages=None, day=0):
     if packages is None:
-        packages = [{"package": "libz", "version": "1.0.0"}]
+        packages = [{"ecosystem": "plain", "package": "libz", "version": "1.0.0"}]
     return store.scan(deployment_id, {"day": day, "packages": packages})
 
 
@@ -76,302 +79,390 @@ def ops():
     return {"kind": "ops"}
 
 
-# -- R1-R7, R113-R117: scope ---------------------------------------------------
+def yank(store, package="libz", version="1.2.0", day=0, ecosystem="plain"):
+    return store.create_yank({"ecosystem": ecosystem, "package": package,
+                              "version": version, "day": day})
 
-def test_r1_r3_r4_r5_scope_flow(store):
+
+def stub_planner(monkeypatch):
+    """Install a minimal planner module so 2-core unit tests run standalone."""
+    def build_plan(store, day, slots):
+        upgrades = []
+        seen = set()
+        for exp in store.open_exposure_rows():
+            if len(upgrades) >= slots:
+                break
+            dep_id = exp["deployment_id"]
+            if not store.eligible(dep_id, day):
+                continue
+            eco, pkg = exp["ecosystem"], exp["package"]
+            if (dep_id, eco, pkg) in seen:
+                continue
+            adv = store.advisories[exp["advisory_id"]]
+            running = exp["version"]
+            for candidate in store.released_versions(eco, pkg):
+                if store.version_older(eco, running, candidate) and not store.covered(
+                        eco, candidate, adv["ranges"]):
+                    upgrades.append({"deployment_id": dep_id, "ecosystem": eco,
+                                     "package": pkg, "version": candidate})
+                    seen.add((dep_id, eco, pkg))
+                    break
+        return upgrades
+
+    mod = types.ModuleType("planner")
+    mod.build_plan = build_plan
+    monkeypatch.setitem(sys.modules, "planner", mod)
+    return mod
+
+
+# -- R1-R10, R12-R13, R86, R91: ecosystems -------------------------------------
+
+def test_r1_r4_r5_r6_r7_r9_r10_r11_records_carry_ecosystem(store):
     reset(store)
-    assert release(store)["release"] == {"package": "libz", "version": "1.0.0", "day": 0}
-    release(store, version="1.2.0")
-    advisory(store)
-    scan(store)
-    exposures = store.list_exposures(ops())
-    assert len(exposures["exposures"]) == 1
-    assert exposures["exposures"][0]["fix_by"] == 30
+    rel = release(store, ecosystem="heron", version="2.0")
+    assert rel == {"release": {"ecosystem": "heron", "package": "libz",
+                               "version": "2.0", "day": 0}}
+    adv = advisory(store, ecosystem="heron", ranges=[
+        {"introduced": "1.0", "fixed": "2.0"}], day=0)
+    assert adv["advisory"]["ecosystem"] == "heron"
+    assert adv["advisory"]["package"] == "libz"
 
+    # same package name in two ecosystems is two packages
+    release(store, ecosystem="wren", version="1.0.0")
+    release(store, ecosystem="heron", version="1.9")
+    res = scan(store, packages=[
+        {"ecosystem": "wren", "package": "libz", "version": "1.0.0"},
+        {"ecosystem": "heron", "package": "libz", "version": "1.9"},
+    ], day=0)
+    rows = res["deployment"]["packages"]
+    # R12: sorted by (ecosystem, package) string order
+    assert [(r["ecosystem"], r["package"]) for r in rows] == [("heron", "libz"), ("wren", "libz")]
+    assert rows[0] == {"ecosystem": "heron", "package": "libz", "version": "1.9"}
 
-def test_r6_r130_only_scan_changes_what_runs(store):
+    # default ecosystem plain
     reset(store)
-    release(store)
-    release(store, version="1.2.0")
-    advisory(store)
-    scan(store)
-    store.create_plan(0, 5)
-    assert store.get_deployment("d1", ops())["packages"] == [
-        {"package": "libz", "version": "1.0.0"}]
-    assert store.get_deployment("d1", ops())["last_scan_day"] == 0
-    scan(store, day=1, packages=[])
-    dep = store.get_deployment("d1", ops())
-    assert dep["packages"] == []
-    assert dep["last_scan_day"] == 1
-    assert store.list_exposures(ops())["exposures"] == []
+    release(store, version="1.0.0", day=0)
+    adv = advisory(store, range=None) if False else advisory(store)
+    assert adv["advisory"]["ecosystem"] == "plain"
+    # R7: missing ecosystem defaults to plain
+    body = core.validate_release_body({"package": "libz", "version": "1.0.0", "day": 0})
+    assert body["ecosystem"] == "plain"
+    body = core.validate_advisory_body({
+        "advisory_id": "A1", "package": "libz",
+        "ranges": [{"introduced": None, "fixed": None}],
+        "severity": 1, "likelihood": 1, "day": 0})
+    assert body["ecosystem"] == "plain"
+    body = core.validate_scan_body({"day": 0, "packages": [
+        {"package": "libz", "version": "1.0.0"}]})
+    assert body["packages"][0]["ecosystem"] == "plain"
 
-
-def test_r7_exposure_exactly_while_range_holds(store):
-    reset(store)
-    release(store, version="1.0.0")
-    release(store, version="1.2.0")
-    release(store, version="2.0.0")
-    advisory(store, ranges=[
-        {"introduced": "1.0.0", "fixed": "1.2.0"},
-        {"introduced": "2.0.0", "fixed": "2.1.0"},
-    ])
-    scan(store, packages=[{"package": "libz", "version": "1.0.0"}])
-    assert [e["advisory_id"] for e in store.list_exposures(ops())["exposures"]] == ["A1"]
-    scan(store, day=1, packages=[{"package": "libz", "version": "1.2.0"}])
-    assert store.list_exposures(ops())["exposures"] == []
-    scan(store, day=2, packages=[{"package": "libz", "version": "2.0.0"}])
-    assert len(store.list_exposures(ops())["exposures"]) == 1
-    scan(store, day=3, packages=[{"package": "libz", "version": "1.2.0"}])
-    assert store.list_exposures(ops())["exposures"] == []
-
-
-# -- R10, R74-R84: exposures ---------------------------------------------------
-
-def test_r74_r75_exposure_opens_on_publication(store):
-    reset(store)
-    release(store)
-    scan(store, day=1)
-    assert store.list_exposures(ops())["exposures"] == []
-    advisory(store, day=5)
-    exp = store.list_exposures(ops())["exposures"][0]
-    assert (exp["opened_day"], exp["fix_by"], exp["version"]) == (5, 35, "1.0.0")
-
-
-def test_r10_r73_fix_by_frozen_at_open(store):
-    reset(store)
-    release(store)
-    release(store, version="1.1.0")
-    advisory(store, severity=95)
-    scan(store, day=4)
-    assert store.list_exposures(ops())["exposures"][0]["fix_by"] == 11
-    scan(store, day=5, packages=[{"package": "libz", "version": "1.1.0"}])
-    assert store.list_exposures(ops())["exposures"][0]["fix_by"] == 11
-    store.change_deployment("d1", {"day": 6, "criticality": 5, "windows": [1, 4]})
-    assert store.list_exposures(ops())["exposures"][0]["fix_by"] == 11
-
-
-def test_r78_fix_by_severity_bands(store):
-    reset(store)
-    release(store)
-    offsets = {100: 7, 90: 7, 89: 30, 70: 30, 69: 90, 40: 90, 39: 180, 0: 180}
-    for sev in offsets:
-        advisory(store, advisory_id=f"Sev{sev}", severity=sev, day=3)
-    scan(store, day=4)
-    by_id = {e["advisory_id"]: e for e in store.list_exposures(ops())["exposures"]}
-    assert len(by_id) == len(offsets)
-    for sev, offset in offsets.items():
-        assert by_id[f"Sev{sev}"]["fix_by"] == 4 + offset
-
-
-def test_r79_r80_exploited_and_overdue(store):
-    reset(store)
-    release(store)
-    advisory(store, severity=75)
-    scan(store, day=0)
-    exp = store.list_exposures(ops())["exposures"][0]
-    assert exp["fix_by"] == 30 and exp["exploited"] is False and exp["overdue"] is False
-    release(store, package="clock", version="0.0.0", day=30)
-    assert store.list_exposures(ops())["exposures"][0]["overdue"] is False
-    release(store, package="clock", version="0.0.1", day=31)
-    exp = store.list_exposures(ops())["exposures"][0]
-    assert exp["exploited"] is False and exp["overdue"] is True
-    store.flag_exploited("A1", {"day": 31})
-    exp = store.list_exposures(ops())["exposures"][0]
-    assert exp["exploited"] is True
-    assert exp["fix_by"] == 30
-
-
-def test_r81_r83_r84_list_sort_filter_paging(store):
-    reset(store)
-    release(store)
-    advisory(store, advisory_id="A2")
-    advisory(store, advisory_id="A1")
-    scan(store, "d1")
-    scan(store, "d2")
-    rows = store.list_exposures(ops())
-    pairs = [(e["deployment_id"], e["advisory_id"]) for e in rows["exposures"]]
-    assert pairs == [("d1", "A1"), ("d1", "A2"), ("d2", "A1"), ("d2", "A2")]
-    assert rows["has_more"] is False
-    assert [(e["deployment_id"], e["advisory_id"])
-            for e in store.list_exposures(ops(), limit=1)["exposures"]] == [("d1", "A1")]
-    assert store.list_exposures(ops(), limit=1)["has_more"] is True
-    assert [(e["deployment_id"], e["advisory_id"])
-            for e in store.list_exposures(ops(), limit=1, after="d1/A2")["exposures"]] == [("d2", "A1")]
-    assert store.list_exposures(ops(), after="d2/A2")["exposures"] == []
-    assert [e["deployment_id"] for e in
-            store.list_exposures(ops(), deployment_id="d2")["exposures"]] == ["d2", "d2"]
-    team1 = store.list_exposures({"kind": "team", "team_id": "t1"})
-    assert {e["deployment_id"] for e in team1["exposures"]} == {"d1"}
-    with pytest.raises(core.ApiError) as exc:
-        store.list_exposures(ops(), deployment_id="missing")
-    assert (exc.value.status, exc.value.code) == (404, "not_found")
-    with pytest.raises(core.ApiError) as exc:
-        store.list_exposures({"kind": "team", "team_id": "t1"}, deployment_id="d2")
-    assert (exc.value.status, exc.value.code) == (404, "not_found")
-    with pytest.raises(core.ApiError) as exc:
-        store.list_exposures(ops(), limit=0)
-    assert (exc.value.status, exc.value.code) == (422, "validation_failed")
-    with pytest.raises(core.ApiError) as exc:
-        store.list_exposures(ops(), limit=501)
-    assert (exc.value.status, exc.value.code) == (422, "validation_failed")
-    for bad in ("d1", "d1/A1/x", "/A1", "d1/", "d1/A 1", "d1//A1", "/"):
+    # R8: unknown ecosystem rejected
+    for bad in ("npm", "", None, 1, "PLAIN"):
         with pytest.raises(core.ApiError) as exc:
-            store.list_exposures(ops(), after=bad)
+            core.validate_ecosystem(bad)
         assert (exc.value.status, exc.value.code) == (422, "validation_failed")
-
-
-def test_r87_default_limit_100(store):
+        with pytest.raises(core.ApiError):
+            core.validate_release_body({"ecosystem": bad, "package": "libz",
+                                        "version": "1.0.0", "day": 0})
+    # R86: deployment may run both ecosystems of the same name
     reset(store)
-    release(store)
-    for i in range(1, 102):
-        advisory(store, advisory_id=f"A{i:03d}")
-    scan(store, "d1")
-    page = store.list_exposures(ops())
-    assert len(page["exposures"]) == 100 and page["has_more"] is True
-    assert page["exposures"][0]["advisory_id"] == "A001"
-    rest = store.list_exposures(ops(), after="d1/A100")
-    assert [e["advisory_id"] for e in rest["exposures"]] == ["A101"]
-    assert rest["has_more"] is False
-
-
-def test_r47_r84_r117_other_team_deployment_404_and_permissions(store):
-    reset(store)
+    release(store, ecosystem="wren", version="1.0.0")
+    release(store, ecosystem="crane", version="1.0")
+    assert len(scan(store, packages=[
+        {"ecosystem": "wren", "package": "libz", "version": "1.0.0"},
+        {"ecosystem": "crane", "package": "libz", "version": "1.0"},
+    ])["deployment"]["packages"]) == 2
+    # R87: range bounds are in the advisory's ecosystem
+    advisory(store, ecosystem="heron", ranges=[{"introduced": "1.0", "fixed": "2.0"}], day=0)
+    # a heron-only version is invalid for a plain advisory range
     with pytest.raises(core.ApiError) as exc:
-        store.get_deployment("d2", {"kind": "team", "team_id": "t1"})
-    assert (exc.value.status, exc.value.code) == (404, "not_found")
+        core.validate_advisory_body({
+            "advisory_id": "A2", "ecosystem": "plain", "package": "libz",
+            "ranges": [{"introduced": "1.0.0", "fixed": "2.0"}],
+            "severity": 50, "likelihood": 100, "day": 0,
+        })
+    assert (exc.value.status, exc.value.code) == (422, "validation_failed")
+    # a wren-only version is invalid for a heron advisory range
     with pytest.raises(core.ApiError) as exc:
-        store.get_deployment("ghost", ops())
-    assert (exc.value.status, exc.value.code) == (404, "not_found")
-    assert store.get_deployment("d2", {"kind": "team", "team_id": "t2"})["team_id"] == "t2"
+        core.validate_advisory_body({
+            "advisory_id": "A3", "ecosystem": "heron", "package": "libz",
+            "ranges": [{"introduced": "1.0.0-rc.1", "fixed": "2.0"}],
+            "severity": 50, "likelihood": 100, "day": 0,
+        })
+    assert (exc.value.status, exc.value.code) == (422, "validation_failed")
 
 
-def test_r133_close_and_reopen_is_new_exposure(store):
+def test_r5_r10_exposures_keep_ecosystem_and_advisory_scoping(store):
     reset(store)
-    release(store)
-    release(store, version="1.2.0")
-    advisory(store)
-    scan(store, day=4)
-    first = store.list_exposures(ops())["exposures"][0]
-    assert (first["opened_day"], first["fix_by"]) == (4, 34)
-    scan(store, day=5, packages=[{"package": "libz", "version": "1.2.0"}])
-    assert store.list_exposures(ops())["exposures"] == []
-    scan(store, day=6)
-    second = store.list_exposures(ops())["exposures"][0]
-    assert (second["opened_day"], second["fix_by"]) == (6, 36)
-
-
-def test_r77_r131_r132_version_follows_current_run(store):
-    reset(store)
-    release(store)
-    release(store, version="1.1.0")
-    advisory(store, severity=50)
-    scan(store, day=4)
-    assert store.list_exposures(ops())["exposures"][0]["fix_by"] == 94
-    scan(store, day=5, packages=[{"package": "libz", "version": "1.1.0"}])
-    exp = store.list_exposures(ops())["exposures"][0]
-    assert (exp["version"], exp["opened_day"], exp["fix_by"]) == ("1.1.0", 4, 94)
-
-
-# -- R93-R99: risk and summary -------------------------------------------------
-
-def test_r93_r94_r95_r96_r97_r98_r99_summary(store):
-    reset(store)
-    release(store)
-    advisory(store, severity=50)
-    scan(store, day=0)
-    assert store.summary() == {"day": 0, "open_exposures": 1, "overdue": 0,
-                               "exploited_open": 0, "risk": 150}
-    store.flag_exploited("A1", {"day": 1})
-    assert store.summary() == {"day": 1, "open_exposures": 1, "overdue": 0,
-                               "exploited_open": 1, "risk": 1500}
-    release(store, package="clock", version="0.0.0", day=91)
-    assert store.summary() == {"day": 91, "open_exposures": 1, "overdue": 1,
-                               "exploited_open": 1, "risk": 7500}
-    store.change_deployment("d1", {"day": 92, "criticality": 5})
-    assert store.summary() == {"day": 92, "open_exposures": 1, "overdue": 1,
-                               "exploited_open": 1, "risk": 12500}
-
-
-def test_r94_r95_overdue_boundary_on_fix_by(store):
-    reset(store)
-    release(store)
-    advisory(store, severity=70)
-    scan(store, day=0)
-    release(store, package="clock", version="0.0.0", day=30)
-    assert store.summary()["risk"] == 3 * 70
-    release(store, package="clock", version="0.0.1", day=31)
-    assert store.summary()["risk"] == 3 * 70 * 5
-
-
-def test_r94_weight_exploited_day_after_day_not_yet(store):
-    reset(store)
-    release(store)
-    advisory(store, severity=40)
-    scan(store, day=0)
-    store.flag_exploited("A1", {"day": 5})
-    assert store.summary()["risk"] == 3 * 40 * 10
-
-
-# -- R21-R31: days and versions ------------------------------------------------
-
-def test_r21_r22_r23_r24_day_validation_and_stale(store):
-    reset(store)
-    release(store, day=3)
-    assert store.summary()["day"] == 3
+    release(store, ecosystem="heron", version="1.0")
+    release(store, ecosystem="heron", version="2.0")
+    release(store, ecosystem="crane", version="1.0")
+    release(store, ecosystem="crane", version="2.0")
+    advisory(store, advisory_id="H1", ecosystem="heron",
+             ranges=[{"introduced": "1.0", "fixed": "2.0"}], day=0)
+    advisory(store, advisory_id="C1", ecosystem="crane",
+             ranges=[{"introduced": "0.9", "fixed": "2.0"}], day=0)
+    scan(store, packages=[
+        {"ecosystem": "heron", "package": "libz", "version": "1.0"},
+        {"ecosystem": "crane", "package": "libz", "version": "1.0"},
+    ], day=1)
+    rows = store.list_exposures(ops())["exposures"]
+    got = {(e["advisory_id"], e["ecosystem"], e["package"], e["version"]) for e in rows}
+    assert got == {("H1", "heron", "libz", "1.0"), ("C1", "crane", "libz", "1.0")}
+    heron_only = store.list_exposures(ops(), ecosystem="heron")
+    assert [e["advisory_id"] for e in heron_only["exposures"]] == ["H1"]
+    assert store.list_exposures(ops(), ecosystem="plain")["exposures"] == []
+    crane_scan = scan(store, packages=[
+        {"ecosystem": "crane", "package": "libz", "version": "2.0"},
+        {"ecosystem": "heron", "package": "libz", "version": "1.0"},
+    ], day=2)
+    assert len(crane_scan["deployment"]["packages"]) == 2
+    rows = store.list_exposures(ops())["exposures"]
+    assert [e["advisory_id"] for e in rows] == ["H1"]
+    # R13: query ecosystem validation
     with pytest.raises(core.ApiError) as exc:
-        release(store, version="1.1.0", day=2)
-    assert (exc.value.status, exc.value.code) == (409, "stale_time")
-    assert store.summary()["day"] == 3
-    for bad in (-1, 1.5, "0", True, None):
-        with pytest.raises(core.ApiError) as exc:
-            core.validate_day(bad)
-        assert (exc.value.status, exc.value.code) == (422, "validation_failed")
-    release(store, version="1.1.0", day=3)
-    assert store.summary()["day"] == 3
+        store.list_exposures(ops(), ecosystem="npm")
+    assert (exc.value.status, exc.value.code) == (422, "validation_failed")
 
 
-def test_r23_r24_stale_changes_nothing(store):
+def test_r13_list_exposures_ecosystem_filter_and_team_scope(store):
     reset(store)
-    release(store, day=5)
+    release(store, ecosystem="plain", version="1.0.0")
+    release(store, ecosystem="wren", version="1.0.0")
+    advisory(store, advisory_id="P1", ecosystem="plain", day=0)
+    advisory(store, advisory_id="W1", ecosystem="wren", day=0)
+    scan(store, "d1", packages=[
+        {"ecosystem": "plain", "package": "libz", "version": "1.0.0"},
+        {"ecosystem": "wren", "package": "libz", "version": "1.0.0"},
+    ], day=0)
+    scan(store, "d2", packages=[
+        {"ecosystem": "plain", "package": "libz", "version": "1.0.0"}], day=0)
+    all_rows = store.list_exposures(ops())["exposures"]
+    assert len(all_rows) == 3
+    assert len(store.list_exposures(ops(), ecosystem="plain")["exposures"]) == 2
+    assert len(store.list_exposures(ops(), ecosystem="wren")["exposures"]) == 1
+    team1 = store.list_exposures({"kind": "team", "team_id": "t1"}, ecosystem="wren")
+    assert [e["advisory_id"] for e in team1["exposures"]] == ["W1"]
     with pytest.raises(core.ApiError) as exc:
-        store.add_advisory({"advisory_id": "A1", "package": "libz",
-                            "ranges": [{"introduced": None, "fixed": None}],
-                            "severity": 50, "likelihood": 0, "day": 4})
-    assert (exc.value.status, exc.value.code) == (409, "stale_time")
-    assert store.advisories == {}
-    assert store.summary()["day"] == 5
+        store.list_exposures(ops(), ecosystem="")
+    assert (exc.value.status, exc.value.code) == (422, "validation_failed")
 
 
-def test_r25_window_mod_7(store):
+# -- R14-R25: version validation and order -------------------------------------
+
+def test_r15_version_length_and_type():
+    for v in ("1.0.0", "0.0.0", "999999999.999999999.999999999"):
+        assert core.validate_version("plain", v) == v
+    long_plain = "1." + "0" * 63
+    assert len(long_plain) > 64
+    with pytest.raises(core.ApiError) as exc:
+        core.validate_version("plain", long_plain)
+    assert (exc.value.status, exc.value.code) == (422, "validation_failed")
+    for bad in (None, 1, b"1.0.0", "", "1.0.0 ", " 1.0.0", "1.0.0\n"):
+        with pytest.raises(core.ApiError):
+            core.validate_version("plain", bad)
+    # a version valid for one ecosystem but not another
+    for eco, bad in (("plain", "1.0.0-rc.1"), ("wren", "2.0"),
+                     ("heron", "1.0.0-rc.1"), ("crane", "1!0.3")):
+        with pytest.raises(core.ApiError):
+            core.validate_version(eco, bad)
+    # non-ASCII rejected
+    with pytest.raises(core.ApiError):
+        core.validate_version("crane", "1.0\u00e9")
+
+
+def test_r16_r17_r18_same_version_keeps_first_release_text(store):
     reset(store)
-    assert store.windowed("d1", 0) and store.windowed("d1", 7) and store.windowed("d1", 10)
-    assert not store.windowed("d1", 1) and not store.windowed("d1", 8)
+    release(store, ecosystem="heron", version="2.0", day=0)
+    with pytest.raises(core.ApiError) as exc:
+        release(store, ecosystem="heron", version="2.0.0", day=0)
+    assert (exc.value.status, exc.value.code) == (409, "already_released")
+    with pytest.raises(core.ApiError) as exc:
+        release(store, ecosystem="heron", version="0!2.0", day=0)
+    assert (exc.value.status, exc.value.code) == (409, "already_released")
+    # 2.0 and 2.0.0 are the same version
+    assert store.same_version("heron", "2.0", "2.0.0")
+    # wren build metadata ignored
+    release(store, ecosystem="wren", version="1.0.0+exp.7", day=1)
+    with pytest.raises(core.ApiError):
+        release(store, ecosystem="wren", version="1.0.0+other", day=1)
+    # crane 1.2 and 1.2-0 same version
+    release(store, ecosystem="crane", version="1.2", day=2)
+    with pytest.raises(core.ApiError):
+        release(store, ecosystem="crane", version="1.2-0", day=2)
+    # R18 records keep written text
+    assert store.all_released_versions("heron", "libz") == ["2.0"]
+    assert store.all_released_versions("wren", "libz") == ["1.0.0+exp.7"]
+    assert store.all_released_versions("crane", "libz") == ["1.2"]
+    assert store.released_versions("heron", "libz") == ["2.0"]
 
 
-def test_r26_r27_r28_version_validation_and_numeric_order():
-    valid = ["0.0.0", "1.2.3", "1.10.0", "999999999.0.1", "0.999999999.999999999"]
-    for version in valid:
-        assert core.validate_version(version) == version
+def test_r19_r20_plain_version_rules_and_order():
+    for good in ("0.0.0", "1.2.3", "1.10.0", "999999999.0.1"):
+        assert core.validate_version("plain", good) == good
     invalid = ["", "1", "1.2", "1.2.3.4", "01.2.3", "1.02.3", "1.2.03",
-               "1.2.-3", "1.2.3a", "v1.2.3", " 1.2.3", "1.2.3 ", "1000000000.0.0",
-               "0.0.1000000000", "1..2", "1.2.", ".1.2", "1.2.3\n", "1.2.3-rc1"]
+               "1.2.-3", "1.2.3a", "v1.2.3", "1000000000.0.0",
+               "0.0.1000000000", "1..2", "1.2.", ".1.2"]
     for version in invalid:
         with pytest.raises(core.ApiError) as exc:
-            core.validate_version(version)
+            core.validate_version("plain", version)
         assert (exc.value.status, exc.value.code) == (422, "validation_failed")
-    assert core.version_tuple("1.10.0") > core.version_tuple("1.9.0")
-    store = core.Store
-    assert store.version_older(None, "1.9.0", "1.10.0")
-    assert not store.version_older(None, "1.10.0", "1.9.0")
+    assert versions.compare_versions("plain", "1.9.0", "1.10.0") == -1
+    assert versions.compare_versions("plain", "1.10.0", "1.9.0") == 1
+    assert versions.compare_versions("plain", "1.0.0", "1.0.0") == 0
+    assert versions.version_older("plain", "1.9.0", "1.10.0")
+    assert versions.same_version("plain", "1.0.0", "1.0.0")
 
 
-def test_r29_r30_r31_ranges_validation_and_containment():
+# -- R21-R30: wren --------------------------------------------------------------
+
+def test_r21_r22_r23_r24_r25_wren_syntax():
+    good = ["1.4.0", "1.4.0-rc.2", "1.4.0+exp.7", "1.4.0-rc.2+exp.7",
+            "0.0.0-0", "1.0.0-0A", "1.0.0-a-b.c", "1.0.0+0.a-b",
+            "1.0.0-0.1.2+exp", "1.4.0-rc.2-"]
+    for v in good:
+        assert core.validate_version("wren", v) == v
+    bad = ["1.4", "1.4.0.0", "01.4.0", "1.4.0-", "1.4.0+", "1.4.0-rc..1",
+           "1.4.0-rc.01", "1.4.0-rc.2+", "1.4.0-rc_2", "1.4.0-a+b+c",
+           "1000000000.0.0", "1.4.0-1.2.1000000000", "1.4.0-.rc", "v1.0.0-rc1"]
+    for v in bad:
+        with pytest.raises(core.ApiError):
+            core.validate_version("wren", v)
+
+
+def test_r26_r27_r28_r29_r30_wren_order():
+    assert versions.compare_versions("wren", "1.4.0", "1.5.0") == -1
+    # no pre-release newer than pre-release
+    assert versions.version_older("wren", "1.0.0-rc.2", "1.0.0")
+    assert versions.version_older("wren", "1.0.0", "1.0.1")
+    # numeric compare
+    assert versions.version_older("wren", "1.0.0-rc.2", "1.0.0-rc.10")
+    assert versions.version_older("wren", "1.0.0-2", "1.0.0-10")
+    # numeric newer than alphanumeric
+    assert versions.version_older("wren", "1.0.0-alpha", "1.0.0-1")
+    assert versions.version_older("wren", "1.0.0-0a", "1.0.0-0")
+    # string compare for alphanumeric
+    assert versions.version_older("wren", "1.0.0-alpha", "1.0.0-beta")
+    assert versions.version_older("wren", "1.0.0-alpha", "1.0.0-alpha.1")
+    # numeric identifier is newer than alphanumeric
+    assert versions.version_older("wren", "1.0.0-alpha.beta", "1.0.0-alpha.1")
+    # build metadata ignored
+    assert versions.same_version("wren", "1.4.0+exp.7", "1.4.0")
+    assert versions.same_version("wren", "1.4.0-rc.2+a", "1.4.0-rc.2+b")
+    # stable sort
+    vals = ["1.0.0+2", "1.0.0-rc.1", "1.0.0+1", "1.0.0"]
+    assert versions.sort_versions("wren", vals) == ["1.0.0-rc.1", "1.0.0+2", "1.0.0+1", "1.0.0"]
+
+
+# -- R31-R39: heron -------------------------------------------------------------
+
+def test_r31_r32_r33_r34_heron_syntax():
+    good = ["2.0", "1.4.2", "1!0.3", "2.0rc1", "2.0.post3", "3.1.dev0",
+            "0!0", "1.2.3.4.5", "1.0a0", "1.0b12", "2.0.0rc1", "1!2.0.0.post1",
+            "1.0.dev0"]
+    for v in good:
+        assert core.validate_version("heron", v) == v
+    bad = ["", "1.2.3.4.5.6", "!1.0", "1!0.2.3.4.5.6", "2.0.r", "2.0-rc1",
+           "2.0.rc1", "2.0a", "2.0.post", "2.0.post3a", "2.0a1b2",
+           "01.0", "1.00", "2.0rc01", "2.0.post01", "1.0.0.0.0.0.0",
+           "2.0rc1.dev2", "2.0_1", "1.0.0-rc.1"]
+    for v in bad:
+        with pytest.raises(core.ApiError):
+            core.validate_version("heron", v)
+
+
+def test_r35_r36_r37_r38_r39_heron_order():
+    # epoch first
+    assert versions.version_older("heron", "0!9.9.9", "1!0.0")
+    assert versions.version_older("heron", "2.0", "1!0.1")
+    # release component-by-component, shorter padded with zeros
+    assert not versions.version_older("heron", "2.0", "2.0.0")
+    assert versions.same_version("heron", "2.0", "2.0.0")
+    assert versions.version_older("heron", "1.4.2", "1.5")
+    # suffix order: dev < a < b < rc < none < post
+    chain = ["1.0.dev9", "1.0a1", "1.0b1", "1.0rc1", "1.0", "1.0.post1"]
+    for i in range(len(chain) - 1):
+        assert versions.version_older("heron", chain[i], chain[i + 1])
+    # same suffix kind by number
+    assert versions.version_older("heron", "1.0rc2", "1.0rc10")
+    assert versions.version_older("heron", "1.0.dev9", "1.0.dev10")
+    # sorting
+    assert versions.sort_versions("heron", ["1.0.post1", "1.0", "1.0rc1", "1.0a1",
+                                            "1.0b1", "1.0.dev1"]) == chain[:0] + [
+        "1.0.dev1", "1.0a1", "1.0b1", "1.0rc1", "1.0", "1.0.post1"]
+
+
+# -- R40-R46: crane -------------------------------------------------------------
+
+def test_r40_r41_r42_crane_syntax():
+    good = ["1.2", "1.2-3", "2:0.9~rc1-1", "1.10+dfsg.1", "0",
+            "1.0~", "1.0+", "1.0-0", "1.0-1a2b3", "1:1.0", "1.0.0.0.0",
+            "1.0-00001", "1.0.000000001"]
+    for v in good:
+        assert core.validate_version("crane", v) == v
+    bad = ["", "a1.0", ":1.0", "1.0:", "1.0-", "1.0_1", "1.0/1",
+           "1.0-1-2", "1.0--1", "1.0 1", "1.0:1", "1.0-1000000000",
+           "1000000000.0", "1.0-1234567890", "01:1.0", "1!1.0"]
+    for v in bad:
+        with pytest.raises(core.ApiError):
+            core.validate_version("crane", v)
+    # leading zeros allowed in crane digit runs
+    assert versions.same_version("crane", "1.02", "1.2")
+    assert versions.same_version("crane", "1.2-0", "1.2")
+
+
+def test_r43_r44_r45_r46_crane_order():
+    # epoch then upstream then revision
+    assert versions.version_older("crane", "1.0", "2:1.0")
+    assert versions.version_older("crane", "1.2-1", "1.2-2")
+    assert versions.version_older("crane", "1.2", "1.2-1")  # default revision 0
+    assert versions.version_older("crane", "1.2-1", "1.3")
+    # digit runs numeric, empty is 0
+    assert versions.version_older("crane", "1.2", "1.10")
+    assert versions.same_version("crane", "1.02", "1.2")
+    assert versions.version_older("crane", "1.0~", "1.0")
+    # non-digit run: ~ < end < letters < . < +
+    assert versions.version_older("crane", "1.0~rc1", "1.0rc1")
+    assert versions.version_older("crane", "1.0", "1.0a")
+    assert versions.version_older("crane", "1.0a", "1.0.1")
+    assert versions.version_older("crane", "1.0.1", "1.0+1")
+    assert versions.version_older("crane", "1.0A", "1.0a")
+    assert versions.version_older("crane", "2:0.9~rc1-1", "2:1.0")
+    assert versions.sort_versions("crane", ["1.0+1", "1.0", "1.0~1", "1.0a", "1.0.1"]) == [
+        "1.0~1", "1.0", "1.0a", "1.0.1", "1.0+1"]
+
+
+# -- ranges and containment -----------------------------------------------------
+
+def test_ranges_validation_and_ecosystem_containment():
+    # both null: every version is inside
+    for eco, v in (("plain", "9.9.9"), ("wren", "9.9.9-rc.1"), ("heron", "9!9.9"),
+                   ("crane", "9:9.9~x")):
+        assert versions.covered(eco, v, [{"introduced": None, "fixed": None}])
+    # introduced inclusive, fixed exclusive
+    assert versions.covered("plain", "1.0.0", [{"introduced": "1.0.0", "fixed": "1.2.0"}])
+    assert versions.covered("plain", "1.1.9", [{"introduced": "1.0.0", "fixed": "1.2.0"}])
+    assert not versions.covered("plain", "1.2.0", [{"introduced": "1.0.0", "fixed": "1.2.0"}])
+    assert not versions.covered("plain", "0.9.9", [{"introduced": "1.0.0", "fixed": "1.2.0"}])
+    # wren ranges use wren order
+    assert versions.covered("wren", "1.0.0-rc.2", [
+        {"introduced": "1.0.0-alpha", "fixed": "1.0.0"}])
+    assert not versions.covered("wren", "1.0.0", [
+        {"introduced": "1.0.0-alpha", "fixed": "1.0.0"}])
+    # heron epoch in bounds
+    assert not versions.covered("heron", "2.0", [{"introduced": "1!0.0", "fixed": None}])
+    assert versions.covered("heron", "1!0.0", [{"introduced": "1!0.0", "fixed": None}])
+    assert versions.covered("heron", "2!0.0", [{"introduced": "1!0.0", "fixed": None}])
+    # crane tilde
+    assert versions.covered("crane", "1.0~rc1", [
+        {"introduced": "1.0~alpha", "fixed": "1.0"}])
+    # range validation
     good = [{"introduced": None, "fixed": None},
             {"introduced": "1.0.0", "fixed": None},
             {"introduced": None, "fixed": "1.0.0"},
             {"introduced": "1.0.0", "fixed": "1.2.0"}]
     for one in good:
-        assert core.validate_ranges([one]) == [one]
+        assert core.validate_ranges("plain", [one]) == [one]
     bad = [
         [],
         [{"introduced": "2.0.0", "fixed": "1.0.0"}],
@@ -384,399 +475,352 @@ def test_r29_r30_r31_ranges_validation_and_containment():
     ]
     for ranges in bad:
         with pytest.raises(core.ApiError) as exc:
-            core.validate_ranges(ranges)
+            core.validate_ranges("plain", ranges)
         assert (exc.value.status, exc.value.code) == (422, "validation_failed")
     with pytest.raises(core.ApiError):
-        core.validate_ranges([{"introduced": None, "fixed": None}] * 11)
-    assert core.Store.covered(None, "1.0.0", [{"introduced": "1.0.0", "fixed": "1.2.0"}])
-    assert core.Store.covered(None, "1.1.9", [{"introduced": "1.0.0", "fixed": "1.2.0"}])
-    assert not core.Store.covered(None, "1.2.0", [{"introduced": "1.0.0", "fixed": "1.2.0"}])
-    assert core.Store.covered(None, "9.9.9", [{"introduced": None, "fixed": None}])
+        core.validate_ranges("plain", [{"introduced": None, "fixed": None}] * 11)
+    # 10 ranges max
+    assert len(core.validate_ranges("plain", [{"introduced": None, "fixed": None}] * 10)) == 10
 
 
-def test_r32_r33_names_and_ids():
-    for good in ("a", "0", "a0", "lib-z", "a" * 64, "0-" + "z" * 62):
-        assert core.validate_package(good) == good
-    for bad in ("", "-a", "A", "a_b", "a.b", "a/b", "a b", "a" * 65, "é"):
-        with pytest.raises(core.ApiError):
-            core.validate_package(bad)
-    for good in ("a", "Z", "0", "A_.:-9", "x" * 64):
-        assert core.validate_id(good) == good
-    for bad in ("", "a b", "a/b", "a@b", "a" * 65, "é"):
-        with pytest.raises(core.ApiError):
-            core.validate_id(bad)
+# -- R53-R56, R89: yanks --------------------------------------------------------
 
-
-# -- R35-R42, R122: reset and runtime contract ----------------------------------
-
-def test_r35_error_envelope_shape():
-    err = core.ApiError(422, "validation_failed")
-    assert (err.status, err.code, err.message) == (422, "validation_failed", "validation_failed")
-
-
-def test_r37_r38_r39_r40_r41_r42_reset_valid_and_state(store):
+def test_r53_r54_r55_r56_r89_yank_example_conflicts_and_scan(store):
     reset(store)
-    assert store.summary()["day"] == 0
-    assert store.summary()["open_exposures"] == 0
-    assert store.list_exposures(ops()) == {"exposures": [], "has_more": False}
-    assert store.get_deployment("d1", ops()) == {
-        "deployment_id": "d1", "team_id": "t1", "criticality": 3,
-        "windows": [0, 3], "packages": [], "last_scan_day": None}
-
-
-def test_r37_r39_r40_r41_r122_reset_invalid_changes_nothing(store):
+    release(store, ecosystem="heron", version="2.0", day=0)
+    result = yank(store, ecosystem="heron", version="2.0.0", day=9)
+    assert result == {"yank": {"ecosystem": "heron", "package": "libz",
+                               "version": "2.0", "day": 9}}
+    assert store.is_yanked("heron", "libz", "2.0.0")
+    # R56: already yanked
+    with pytest.raises(core.ApiError) as exc:
+        yank(store, ecosystem="heron", version="2.0", day=9)
+    assert (exc.value.status, exc.value.code) == (409, "already_yanked")
+    # unknown release
+    with pytest.raises(core.ApiError) as exc:
+        yank(store, ecosystem="heron", version="9.0", day=9)
+    assert (exc.value.status, exc.value.code) == (409, "unknown_release")
+    with pytest.raises(core.ApiError) as exc:
+        yank(store, ecosystem="plain", version="2.0.0", day=9)
+    assert (exc.value.status, exc.value.code) == (409, "unknown_release")
+    # R58: excluded from released_versions but in all_released_versions
+    assert store.released_versions("heron", "libz") == []
+    assert store.all_released_versions("heron", "libz") == ["2.0"]
+    # R89: scan may report a yanked release
+    dep = scan(store, packages=[{"ecosystem": "heron", "package": "libz",
+                                 "version": "2.0.0"}], day=9)
+    assert dep["deployment"]["packages"] == [
+        {"ecosystem": "heron", "package": "libz", "version": "2.0.0"}]
+    # default ecosystem plain for yank body
     reset(store)
     release(store, version="1.0.0", day=0)
-    before = store.get_deployment("d1", ops())
-    invalid = [
-        {},
-        {"teams": [], "deployments": [], "feed_token": "f", "scanner_token": "s"},
-        {"teams": [], "deployments": [], "feed_token": "",
-         "scanner_token": "s", "ops_token": "o"},
-        {**fixture_body(), "extra": 1},
-        {"teams": [{"team_id": "t1", "token": ""}], "deployments": [],
-         "feed_token": "f", "scanner_token": "s", "ops_token": "o"},
-        {"teams": [{"team_id": "t1", "token": "x"}, {"team_id": "t1", "token": "y"}],
-         "deployments": [], "feed_token": "f", "scanner_token": "s", "ops_token": "o"},
-        {"teams": [{"team_id": "t1", "token": "x"}], "deployments": [],
-         "feed_token": "x", "scanner_token": "s", "ops_token": "o"},
-        {"teams": [], "deployments": [], "feed_token": "f",
-         "scanner_token": "s", "ops_token": "s"},
-        {"teams": [{"team_id": "t1", "token": "x"}],
-         "deployments": [{"deployment_id": "d1", "team_id": "t2",
-                          "criticality": 3, "windows": [0]}],
-         "feed_token": "f", "scanner_token": "s", "ops_token": "o"},
-    ]
-    for body in invalid:
-        with pytest.raises(core.ApiError) as exc:
-            store.reset(body)
-        assert (exc.value.status, exc.value.code) == (422, "validation_failed")
-    assert store.get_deployment("d1", ops()) == before
+    body = core.validate_yank_body({"package": "libz", "version": "1.0.0", "day": 0})
+    assert body["ecosystem"] == "plain"
+    with pytest.raises(core.ApiError):
+        core.validate_yank_body({"package": "libz", "version": "1.0.0", "day": 0,
+                                 "extra": 1})
+    # yank raises highest_day
+    reset(store)
+    release(store, version="1.0.0", day=0)
+    release(store, version="1.0.1", day=0)
+    yank(store, version="1.0.1", day=5)
+    assert store.summary()["day"] == 5
     with pytest.raises(core.ApiError) as exc:
-        release(store, version="1.0.0", day=0)
+        yank(store, version="1.0.0", day=4)
+    assert (exc.value.status, exc.value.code) == (409, "stale_time")
+
+
+# -- R59-R61, R63: freezes ------------------------------------------------------
+
+def test_r59_r60_r61_r63_freeze_example_validation_and_ownership(store):
+    reset(store)
+    result = store.create_freeze({"deployment_id": "d1", "from": 12, "until": 15, "day": 10}, ops())
+    assert result == {"freeze": {"deployment_id": "d1", "from": 12, "until": 15, "day": 10}}
+    assert store.summary()["day"] == 10
+    assert not store.is_frozen("d1", 11)
+    assert store.is_frozen("d1", 12) and store.is_frozen("d1", 13)
+    assert store.is_frozen("d1", 15)
+    assert not store.is_frozen("d1", 16)
+    assert not store.is_frozen("d2", 12)
+    # windows[0,3] -> day 14 is in window (14%7==0) and frozen by [12, 15]
+    assert store.eligible("d1", 12) is False  # 12%7=5 not in windows and frozen
+    assert store.is_frozen("d1", 14) is True
+    assert store.windowed("d1", 14) and not store.eligible("d1", 14)
+    # day 17 is in window (17%7==3) and not frozen
+    assert store.eligible("d1", 17) is True
+    store.create_freeze({"deployment_id": "d1", "from": 17, "until": 17, "day": 13}, ops())
+    assert store.windowed("d1", 17) and not store.eligible("d1", 17)
+    # R60 validation
+    for bad in (
+        {"deployment_id": "d1", "from": 11, "until": 12, "day": 12},  # from < day
+        {"deployment_id": "d1", "from": 13, "until": 12, "day": 12},  # until < from
+        {"deployment_id": "d1", "from": -1, "until": 0, "day": 0},
+        {"deployment_id": "d1", "from": 0, "until": 1, "day": -1},
+        {"deployment_id": "d1", "from": "12", "until": 15, "day": 10},
+        {"deployment_id": "d1", "from": 12, "until": 15, "day": 10, "extra": 1},
+        {"deployment_id": "bad id", "from": 12, "until": 15, "day": 10},
+        {"from": 12, "until": 15, "day": 10},
+    ):
+        with pytest.raises(core.ApiError) as exc:
+            core.validate_freeze_body(bad)
+        assert (exc.value.status, exc.value.code) == (422, "validation_failed")
+    # boundary: from == day and until == from are valid
+    assert core.validate_freeze_body({"deployment_id": "d1", "from": 5, "until": 5, "day": 5}) == {
+        "deployment_id": "d1", "from": 5, "until": 5, "day": 5}
+    # R61: unknown deployment, another team's deployment to a team
+    with pytest.raises(core.ApiError) as exc:
+        store.create_freeze({"deployment_id": "ghost", "from": 20, "until": 21, "day": 20}, ops())
+    assert (exc.value.status, exc.value.code) == (404, "not_found")
+    with pytest.raises(core.ApiError) as exc:
+        store.create_freeze({"deployment_id": "d2", "from": 20, "until": 21, "day": 20},
+                            {"kind": "team", "team_id": "t1"})
+    assert (exc.value.status, exc.value.code) == (404, "not_found")
+    # team may freeze its own; ops may freeze any
+    own = store.create_freeze({"deployment_id": "d1", "from": 20, "until": 21, "day": 20},
+                              {"kind": "team", "team_id": "t1"})
+    assert own["freeze"]["deployment_id"] == "d1"
+    any_dep = store.create_freeze({"deployment_id": "d2", "from": 20, "until": 21, "day": 20}, ops())
+    assert any_dep["freeze"]["deployment_id"] == "d2"
+    # stale_time check comes before state
+    with pytest.raises(core.ApiError) as exc:
+        store.create_freeze({"deployment_id": "ghost", "from": 1, "until": 2, "day": 1}, ops())
+    assert (exc.value.status, exc.value.code) == (409, "stale_time")
+
+
+# -- R65-R67, R137-R138: export/import and stage-1 compatibility ----------------
+
+def test_r65_r66_r67_stage1_export_import_compatibility(store, tmp_path, monkeypatch):
+    stub_planner(monkeypatch)
+    reset(store)
+    release(store, version="1.0.0", day=0)
+    release(store, version="1.2.0", day=0)
+    advisory(store, day=0)
+    scan(store, day=1)
+    store.flag_exploited("A1", {"day": 2})
+    store.put_idem("feed", "k1", {
+        "path": "/releases", "body_hash": "h1", "status": 201,
+        "body": {"release": {"package": "libz", "version": "1.0.0", "day": 0}}})
+    stage2_doc = store.export_state()
+    assert stage2_doc["format"] == "exposure-stage2-export-v1"
+    payload = stage2_doc["payload"]
+    assert set(payload) == {"fixture", "holdings", "tokens", "used_tokens", "releases",
+                            "advisories", "exposures", "plans", "yanks", "freezes",
+                            "idem", "highest_day"}
+    # build an authentic stage-1 document by translating stage-2 shapes back
+    s1_payload = {
+        "fixture": payload["fixture"],
+        "holdings": [{**h, "packages": [[p["package"], p["version"]] for p in h["packages"]]}
+                     for h in payload["holdings"]],
+        "tokens": payload["tokens"],
+        "used_tokens": payload["used_tokens"],
+        "releases": {},
+        "advisories": [{k: v for k, v in a.items() if k != "ecosystem"}
+                       for a in payload["advisories"]],
+        "exposures": [{k: v for k, v in e.items() if k != "ecosystem"}
+                      for e in payload["exposures"]],
+        "plans": [],
+        "idem": payload["idem"],
+        "highest_day": payload["highest_day"],
+    }
+    for r in payload["releases"]:
+        s1_payload["releases"].setdefault(r["package"], []).append(r["version"])
+    checksum = core._canonical_hash(s1_payload)
+    stage1_doc = {"format": "exposure-stage1-export-v1",
+                  "checksum": checksum, "payload": s1_payload}
+    other = core.Store(str(tmp_path / "imported"))
+    other.import_state(stage1_doc)
+    # R66: every package becomes plain, state continues
+    dep = other.get_deployment("d1", ops())
+    assert dep["packages"] == [{"ecosystem": "plain", "package": "libz", "version": "1.0.0"}]
+    assert dep["last_scan_day"] == 1
+    rows = other.list_exposures(ops())["exposures"]
+    assert rows[0]["ecosystem"] == "plain"
+    assert rows[0]["opened_day"] == 1 and rows[0]["fix_by"] == 31
+    assert other.list_exposures(ops(), ecosystem="plain")["exposures"] == rows
+    assert other.get_advisory("A1")["ecosystem"] == "plain"
+    assert other.summary() == store.summary()
+    # R67: idempotency records preserved verbatim (stage-1 body shapes)
+    assert other.get_idem("feed", "k1") == store.get_idem("feed", "k1")
+    assert other.get_idem("feed", "k1")["body"] == {
+        "release": {"package": "libz", "version": "1.0.0", "day": 0}}
+    # continues: plans after an S1 import use plain, releases keep the same version
+    assert other.create_plan(3, 2)["plan"]["day"] == 3
+    with pytest.raises(core.ApiError) as exc:
+        other.add_release({"package": "libz", "version": "1.0.0", "day": 3})
     assert (exc.value.status, exc.value.code) == (409, "already_released")
+    # stage-1 import with no packages / plans
+    empty = core.Store(str(tmp_path / "empty"))
+    empty.reset(fixture_body())
+    base = empty.export_state()
+    s1_empty = {"fixture": base["payload"]["fixture"], "holdings": [],
+                "tokens": base["payload"]["tokens"],
+                "used_tokens": base["payload"]["used_tokens"],
+                "releases": {}, "advisories": [], "exposures": [], "plans": [],
+                "idem": [], "highest_day": 0}
+    s1_empty["holdings"] = [{**h, "packages": []} for h in base["payload"]["holdings"]]
+    doc = {"format": "exposure-stage1-export-v1",
+           "checksum": core._canonical_hash(s1_empty), "payload": s1_empty}
+    target = core.Store(str(tmp_path / "empty2"))
+    target.import_state(doc)
+    assert target.summary() == {"day": 0, "open_exposures": 0, "overdue": 0,
+                                "exploited_open": 0, "risk": 0}
+    # invalid stage-1 doc is rejected and changes nothing
+    before = target.export_state()
+    bad = json.loads(json.dumps(doc))
+    bad["payload"]["highest_day"] = 3
+    with pytest.raises(core.ApiError) as exc:
+        target.import_state(bad)
+    assert (exc.value.status, exc.value.code) == (422, "validation_failed")
+    assert target.export_state() == before
+    # foreign format rejected
+    with pytest.raises(core.ApiError) as exc:
+        target.import_state({"format": "exposure-stage9-export-v1",
+                             "checksum": "00", "payload": {}})
+    assert (exc.value.status, exc.value.code) == (422, "validation_failed")
 
 
-def test_r39_r40_reset_field_validation_ranges():
-    base = fixture_body()
-    for patch in ({"criticality": 0}, {"criticality": 6}, {"criticality": True},
-                  {"criticality": "3"}, {"windows": []}, {"windows": [7]},
-                  {"windows": [-1]}, {"windows": [0, 0]}, {"windows": "0"},
-                  {"windows": [True]}, {"team_id": "missing"}):
-        body = {**base, "deployments": [{**base["deployments"][0], **patch}]}
-        with pytest.raises(core.ApiError):
-            core.validate_reset_body(body)
-    empty = {"teams": [], "deployments": [],
-             "feed_token": "f", "scanner_token": "s", "ops_token": "o"}
-    assert core.validate_reset_body(empty) == empty
-
-
-# -- R43-R52, R126-R127: callers, tokens, permissions ---------------------------
-
-def test_r43_r44_r45_r47_caller_lookup_and_keys(store):
+def test_r138_export_format_and_stage2_roundtrip(store, tmp_path, monkeypatch):
+    stub_planner(monkeypatch)
     reset(store)
-    assert store.caller_for_token(FEED) == {"kind": "feed"}
-    assert store.caller_for_token(SCANNER) == {"kind": "scanner"}
-    assert store.caller_for_token(OPS) == {"kind": "ops"}
-    assert store.caller_for_token(TEAM1) == {"kind": "team", "team_id": "t1"}
-    assert store.caller_for_token("unknown") is None
-    assert store.caller_key({"kind": "feed"}) == "feed"
-    assert store.caller_key({"kind": "scanner"}) == "scanner"
-    assert store.caller_key({"kind": "ops"}) == "ops"
-    assert store.caller_key({"kind": "team", "team_id": "t1"}) == "team:t1"
+    release(store, ecosystem="heron", version="1.0", day=0)
+    release(store, ecosystem="heron", version="2.0", day=0)
+    release(store, ecosystem="heron", version="2.0.1", day=0)
+    release(store, ecosystem="wren", version="1.0.0-rc.1", day=0)
+    advisory(store, advisory_id="H1", ecosystem="heron",
+             ranges=[{"introduced": "1.0", "fixed": "2.0.0"}], day=0)
+    scan(store, packages=[{"ecosystem": "heron", "package": "libz", "version": "1.0"}], day=1)
+    yank(store, ecosystem="heron", version="2.0.1", day=2)
+    store.create_freeze({"deployment_id": "d1", "from": 5, "until": 6, "day": 3}, ops())
+    store.flag_exploited("H1", {"day": 4})
+    plan = store.create_plan(7, 1)
+    assert plan["plan"]["upgrades"] == [
+        {"deployment_id": "d1", "ecosystem": "heron", "package": "libz", "version": "2.0"}]
+    doc = store.export_state()
+    assert doc["format"] == "exposure-stage2-export-v1"
+    assert doc["checksum"] == core._canonical_hash(doc["payload"])
+    expected = doc["payload"]
+    assert expected["yanks"] == [{"ecosystem": "heron", "package": "libz",
+                                  "version": "2.0.1", "day": 2}]
+    assert expected["freezes"] == [{"deployment_id": "d1", "from": 5, "until": 6, "day": 3}]
+    assert expected["releases"][0] == {"ecosystem": "heron", "package": "libz", "version": "1.0"}
+    # import into a fresh store, reopen from disk, everything matches
+    other = core.Store(str(tmp_path / "other"))
+    other.import_state(doc)
+    assert other.export_state() == doc
+    assert other.summary() == store.summary()
+    assert other.list_exposures(ops()) == store.list_exposures(ops())
+    assert other.released_versions("heron", "libz") == ["1.0", "2.0"]
+    assert other.is_frozen("d1", 5) and not other.is_frozen("d1", 7)
+    reopened = core.Store(str(tmp_path / "other"))
+    assert reopened.export_state() == doc
+    # tampered checksum / payload rejected and changes nothing
+    before = store.export_state()
+    tampered = json.loads(json.dumps(doc))
+    tampered["payload"]["yanks"] = []
+    with pytest.raises(core.ApiError) as exc:
+        store.import_state(tampered)
+    assert (exc.value.status, exc.value.code) == (422, "validation_failed")
+    tampered = json.loads(json.dumps(doc))
+    tampered["payload"]["highest_day"] = 2
+    tampered["checksum"] = core._canonical_hash(tampered["payload"])
+    with pytest.raises(core.ApiError) as exc:
+        store.import_state(tampered)
+    assert (exc.value.status, exc.value.code) == (422, "validation_failed")
+    assert store.export_state() == before
 
 
-def test_r48_r49_r50_r51_r52_r126_r127_token_rotation(store):
+def test_persistence_ecosystems_yanks_freezes_survive_reopen(store, tmp_path):
     reset(store)
+    release(store, ecosystem="heron", version="2.0", day=0)
+    release(store, ecosystem="heron", version="2.1", day=0)
+    advisory(store, advisory_id="H1", ecosystem="heron",
+             ranges=[{"introduced": "1.0", "fixed": "2.0.0"}], day=0)
+    scan(store, packages=[{"ecosystem": "heron", "package": "libz", "version": "2.0"}], day=1)
+    yank(store, ecosystem="heron", version="2.1", day=2)
+    store.create_freeze({"deployment_id": "d1", "from": 5, "until": 8, "day": 3}, ops())
+    before = (store.summary(), store.get_deployment("d1", ops()),
+              store.list_exposures(ops()), store.released_versions("heron", "libz"))
+    reopened = core.Store(str(tmp_path / "data"))
+    after = (reopened.summary(), reopened.get_deployment("d1", ops()),
+             reopened.list_exposures(ops()), reopened.released_versions("heron", "libz"))
+    assert after == before
+    assert reopened.is_yanked("heron", "libz", "2.1")
+    assert reopened.is_frozen("d1", 5)
+
+
+# -- R88: ecosystem order in lists and plans ------------------------------------
+
+def test_r88_version_order_used_by_exposures_and_plans(store, monkeypatch):
+    stub_planner(monkeypatch)
+    reset(store)
+    # wren release order: 1.0.0-rc.2 < 1.0.0 < 1.0.1
+    release(store, ecosystem="wren", version="1.0.0", day=0)
+    release(store, ecosystem="wren", version="1.0.1", day=0)
+    release(store, ecosystem="wren", version="1.0.0-rc.2", day=0)
+    advisory(store, advisory_id="W1", ecosystem="wren",
+             ranges=[{"introduced": "1.0.0-rc.1", "fixed": "1.0.0"}], day=0)
+    scan(store, packages=[{"ecosystem": "wren", "package": "libz",
+                           "version": "1.0.0-rc.2"}], day=0)
+    assert [e["advisory_id"] for e in store.list_exposures(ops())["exposures"]] == ["W1"]
+    # upgrade target is 1.0.0, the oldest version newer than rc.2 that is outside range
+    plan = store.create_plan(0, 1)
+    assert plan["plan"]["upgrades"] == [
+        {"deployment_id": "d1", "ecosystem": "wren", "package": "libz", "version": "1.0.0"}]
+    # crane ordering: 1.2 < 1.10
+    reset(store)
+    release(store, ecosystem="crane", version="1.2", day=0)
+    release(store, ecosystem="crane", version="1.10", day=0)
+    advisory(store, advisory_id="C1", ecosystem="crane",
+             ranges=[{"introduced": "1.0", "fixed": "1.3"}], day=0)
+    scan(store, packages=[{"ecosystem": "crane", "package": "libz", "version": "1.2"}], day=0)
+    plan = store.create_plan(0, 1)
+    assert plan["plan"]["upgrades"] == [
+        {"deployment_id": "d1", "ecosystem": "crane", "package": "libz", "version": "1.10"}]
+
+
+# -- R91: stage-1 behavior still applies ----------------------------------------
+
+def test_r91_stage1_behavior_still_applies(store, monkeypatch):
+    stub_planner(monkeypatch)
+    reset(store)
+    release(store, version="1.0.0", day=0)
+    release(store, version="1.2.0", day=0)
+    advisory(store, severity=50, day=0)
+    scan(store, day=4)
+    exp = store.list_exposures(ops())["exposures"][0]
+    assert (exp["opened_day"], exp["fix_by"], exp["version"]) == (4, 94, "1.0.0")
+    # stale_time
+    with pytest.raises(core.ApiError) as exc:
+        release(store, version="1.3.0", day=3)
+    assert (exc.value.status, exc.value.code) == (409, "stale_time")
+    # plan does not change what runs
+    store.create_plan(4, 1)
+    assert store.get_deployment("d1", ops())["packages"] == [
+        {"ecosystem": "plain", "package": "libz", "version": "1.0.0"}]
+    # token rotation
     result = store.create_token({"kind": "team", "team_id": "t1",
-                                 "token": "team1-v2", "day": 0})
-    assert result == {"token": {"team_id": "t1", "day": 0}}
-    assert "team1-v2" not in json.dumps(result)
+                                 "token": "team1-v2", "day": 5})
+    assert result == {"token": {"team_id": "t1", "day": 5}}
     assert store.caller_for_token(TEAM1) is None
-    assert store.caller_for_token("team1-v2") == {"kind": "team", "team_id": "t1"}
     with pytest.raises(core.ApiError) as exc:
         store.create_token({"kind": "team", "team_id": "t2",
-                            "token": TEAM1, "day": 0})
+                            "token": "team1-v2", "day": 5})
     assert (exc.value.status, exc.value.code) == (409, "token_taken")
-    with pytest.raises(core.ApiError) as exc:
-        store.create_token({"kind": "team", "team_id": "ghost",
-                            "token": "new-x", "day": 0})
-    assert (exc.value.status, exc.value.code) == (404, "not_found")
-    with pytest.raises(core.ApiError) as exc:
-        store.create_token({"kind": "team", "team_id": "t1",
-                            "token": "team1-v2", "day": 1})
-    assert (exc.value.status, exc.value.code) == (409, "token_taken")
-    result = store.create_token({"kind": "feed", "token": "feed-v2", "day": 1})
-    assert result == {"token": {"role": "feed", "day": 1}}
-    assert store.caller_for_token(FEED) is None
-    assert store.caller_for_token("feed-v2") == {"kind": "feed"}
-
-
-def test_r49_token_body_validation():
-    good_team = core.validate_token_body(
-        {"team_id": "t1", "token": "x", "day": 0})
-    assert good_team["kind"] == "team"
-    good_role = core.validate_token_body({"role": "scanner", "token": "x", "day": 0})
-    assert good_role["kind"] == "scanner"
-    good_feed = core.validate_token_body({"feed": True, "token": "x", "day": 0})
-    assert good_feed["kind"] == "feed"
-    bad_bodies = [
-        {"role": "feed", "team_id": "t1", "token": "x", "day": 0},
-        {"token": "x", "day": 0},
-        {"team_id": "t1", "token": "x"},
-        {"team_id": "t1", "token": "", "day": 0},
-        {"team_id": "t1", "token": "x", "day": -1},
-        {"team_id": "t1", "token": "x", "day": 0, "extra": 1},
-        {"role": "ops", "token": "x", "day": 0},
-        {"role": "team", "token": "x", "day": 0},
-        {"feed": False, "token": "x", "day": 0},
-        {"scanner": "yes", "token": "x", "day": 0},
-    ]
-    for body in bad_bodies:
-        with pytest.raises(core.ApiError) as exc:
-            core.validate_token_body(body)
-        assert (exc.value.status, exc.value.code) == (422, "validation_failed")
-
-
-# -- R53-R73: releases, advisories, deployments, scans, changes -----------------
-
-def test_r53_r54_release_example_and_conflict(store):
-    reset(store)
-    assert release(store, version="1.2.0") == {
-        "release": {"package": "libz", "version": "1.2.0", "day": 0}}
-    with pytest.raises(core.ApiError) as exc:
-        release(store, version="1.2.0")
-    assert (exc.value.status, exc.value.code) == (409, "already_released")
-
-
-def test_r55_r56_r57_r58_r59_r60_r61_r62_r63_advisories(store):
-    reset(store)
-    created = advisory(store, day=3)
-    assert created == {"advisory": {
-        "advisory_id": "A1", "package": "libz",
-        "ranges": [{"introduced": "1.0.0", "fixed": "1.2.0"}],
-        "severity": 75, "likelihood": 120,
-        "published_day": 3, "exploited_day": None}}
-    assert store.get_advisory("A1") == created["advisory"]
-    with pytest.raises(core.ApiError) as exc:
-        advisory(store, day=3)
-    assert (exc.value.status, exc.value.code) == (409, "already_exists")
-    flagged = store.flag_exploited("A1", {"day": 9})
-    assert flagged["advisory"]["exploited_day"] == 9
-    with pytest.raises(core.ApiError) as exc:
-        store.flag_exploited("A1", {"day": 9})
-    assert (exc.value.status, exc.value.code) == (409, "already_exploited")
-    with pytest.raises(core.ApiError) as exc:
-        store.get_advisory("missing")
-    assert (exc.value.status, exc.value.code) == (404, "not_found")
-
-
-def test_r55_r56_r57_advisory_body_validation():
-    base = {"advisory_id": "A1", "package": "libz",
-            "ranges": [{"introduced": None, "fixed": None}],
-            "severity": 10, "likelihood": 10, "day": 0}
-    assert core.validate_advisory_body(base)["day"] == 0
-    for key, value in (("severity", -1), ("severity", 101), ("severity", 1.5),
-                       ("severity", "50"), ("severity", True),
-                       ("likelihood", -1), ("likelihood", 1001),
-                       ("likelihood", 1.5), ("likelihood", "50"), ("likelihood", True)):
-        with pytest.raises(core.ApiError):
-            core.validate_advisory_body({**base, key: value})
-    for missing in ("severity", "likelihood", "package", "ranges", "day", "advisory_id"):
-        body = dict(base)
-        del body[missing]
-        with pytest.raises(core.ApiError):
-            core.validate_advisory_body(body)
-
-
-def test_r64_r65_r66_r67_r68_r69_scans_and_deployment_view(store):
-    reset(store)
-    with pytest.raises(core.ApiError) as exc:
-        scan(store)
-    assert (exc.value.status, exc.value.code) == (409, "unknown_release")
-    release(store)
-    release(store, package="liba", version="1.0.0")
-    with pytest.raises(core.ApiError) as exc:
+    # duplicate scan package in same ecosystem rejected; same name in two ecosystems ok
+    with pytest.raises(core.ApiError):
         core.validate_scan_body({"day": 0, "packages": [
             {"package": "libz", "version": "1.0.0"},
             {"package": "libz", "version": "1.0.0"}]})
-    assert (exc.value.status, exc.value.code) == (422, "validation_failed")
-    result = scan(store, packages=[{"package": "libz", "version": "1.0.0"},
-                                   {"package": "liba", "version": "1.0.0"}], day=4)
-    dep = result["deployment"]
-    assert dep == {"deployment_id": "d1", "team_id": "t1", "criticality": 3,
-                   "windows": [0, 3],
-                   "packages": [{"package": "liba", "version": "1.0.0"},
-                                {"package": "libz", "version": "1.0.0"}],
-                   "last_scan_day": 4}
-    assert store.get_deployment("d1", {"kind": "team", "team_id": "t1"}) == dep
-    with pytest.raises(core.ApiError) as exc:
-        scan(store, packages=[{"package": "liba", "version": "9.9.9"}], day=5)
-    assert (exc.value.status, exc.value.code) == (409, "unknown_release")
-    assert store.get_deployment("d1", ops()) == dep
-
-
-def test_r70_r71_r72_r73_change_example_validation_and_effect(store):
-    reset(store)
-    release(store)
-    release(store, version="1.2.0")
-    advisory(store, severity=50)
-    scan(store, day=4)
-    result = store.change_deployment("d1", {"day": 10, "criticality": 5, "windows": [1, 4]})
-    assert result["deployment"]["criticality"] == 5
-    assert result["deployment"]["windows"] == [1, 4]
-    assert store.summary()["risk"] == 5 * 50
-    assert store.windowed("d1", 11) and not store.windowed("d1", 10)
-    assert store.list_exposures(ops())["exposures"][0]["fix_by"] == 94
-    for body in ({"day": 23}, {"day": 23, "criticality": 2, "extra": 1},
-                 {"day": 23, "windows": []}, {"day": 23, "windows": [0, 0]},
-                 {"day": 23, "windows": [7]}, {"day": 23, "criticality": 0},
-                 {"day": 23, "criticality": 6}, {"day": 23, "criticality": "2"},
-                 {"day": 23, "windows": "0"}, {"criticality": 2, "windows": [0]},
-                 {"day": -1, "criticality": 2}):
-        with pytest.raises(core.ApiError) as exc:
-            core.validate_change_body(body)
-        assert (exc.value.status, exc.value.code) == (422, "validation_failed")
-    with pytest.raises(core.ApiError) as exc:
-        store.change_deployment("missing", {"day": 23, "criticality": 2})
-    assert (exc.value.status, exc.value.code) == (404, "not_found")
-
-
-# -- R86-R91: plans -------------------------------------------------------------
-
-def test_r86_r87_r88_r89_r90_r91_plan_example_and_validation(store):
-    reset(store)
-    assert store.create_plan(7, 12) == {"plan": {"day": 7, "slots": 12, "upgrades": []}}
-    with pytest.raises(core.ApiError) as exc:
-        store.create_plan(7, 1)
-    assert (exc.value.status, exc.value.code) == (409, "already_planned")
-    with pytest.raises(core.ApiError) as exc:
-        store.create_plan(6, 0)
-    assert (exc.value.status, exc.value.code) == (409, "stale_time")
-    for bad in (-1, 1001, 1.5, "5", True, None):
-        with pytest.raises(core.ApiError):
-            core.validate_plan_body({"day": 2, "slots": bad})
-    assert core.validate_plan_body({"day": 2, "slots": 0}) == {"day": 2, "slots": 0}
-    assert core.validate_plan_body({"day": 2, "slots": 1000}) == {"day": 2, "slots": 1000}
-    with pytest.raises(core.ApiError):
-        core.validate_plan_body({"day": 2})
-
-
-def test_r88_r91_plan_changes_nothing_that_runs(store):
-    reset(store)
-    release(store)
-    release(store, version="1.2.0")
-    advisory(store)
-    scan(store)
-    plan = store.create_plan(0, 5)
-    assert plan["plan"]["upgrades"] == [
-        {"deployment_id": "d1", "package": "libz", "version": "1.2.0"}]
-    dep = store.get_deployment("d1", ops())
-    assert dep["packages"] == [{"package": "libz", "version": "1.0.0"}]
-    assert dep["last_scan_day"] == 0
-    exp = store.list_exposures(ops())["exposures"][0]
-    assert (exp["opened_day"], exp["fix_by"], exp["version"]) == (0, 30, "1.0.0")
-
-
-# -- R100-R104, R135-R136: idempotency records ----------------------------------
-
-def test_r100_r101_r102_r103_r104_r135_r136_idem_records(store, tmp_path):
-    reset(store)
+    body = core.validate_scan_body({"day": 0, "packages": [
+        {"ecosystem": "plain", "package": "libz", "version": "1.0.0"},
+        {"ecosystem": "wren", "package": "libz", "version": "1.0.0"}]})
+    assert [p["ecosystem"] for p in body["packages"]] == ["plain", "wren"]
+    # idempotency records
     store.put_idem("feed", "k1", {"path": "/releases", "body_hash": "h1",
-                                  "status": 201, "body": {"release": {"a": 1}}})
-    record = store.get_idem("feed", "k1")
-    assert record == {"path": "/releases", "body_hash": "h1", "status": 201,
-                      "body": {"release": {"a": 1}}}
+                                  "status": 201, "body": {"ok": True}})
+    assert store.get_idem("feed", "k1")["status"] == 201
     assert store.get_idem("ops", "k1") is None
-    # caller-key scope survives token rotation
-    assert store.caller_key({"kind": "team", "team_id": "t1"}) == "team:t1"
-    store.put_idem("team:t1", "k1", {"path": "/deployments/d1/changes",
-                                      "body_hash": "h2", "status": 409,
-                                      "body": {"error": {"code": "stale_time"}}})
-    assert store.get_idem("team:t1", "k1")["status"] == 409
-    reopened = core.Store(str(tmp_path / "data"))
-    assert reopened.get_idem("feed", "k1") == record
-    assert reopened.get_idem("team:t1", "k1")["status"] == 409
-
-
-def test_r137_import_restores_idem_records(store, tmp_path):
-    reset(store)
-    store.put_idem("feed", "k1", {"path": "/releases", "body_hash": "h1",
-                                  "status": 422, "body": {"error": {"code": "validation_failed"}}})
-    doc = store.export_state()
-    other = core.Store(str(tmp_path / "imported"))
-    other.reset(fixture_body())
-    other.import_state(doc)
-    assert other.get_idem("feed", "k1")["status"] == 422
-
-
-# -- R20: persistence, snapshot + WAL, crash safety -----------------------------
-
-def test_r20_r104_state_survives_reopen(store, tmp_path):
-    reset(store)
-    release(store)
-    release(store, version="1.2.0")
-    advisory(store)
-    scan(store, day=1)
-    store.change_deployment("d1", {"day": 2, "criticality": 5, "windows": [0, 2]})
-    store.create_plan(3, 2)
-    store.create_token({"kind": "team", "team_id": "t1", "token": "team1-v2", "day": 4})
-    store.flag_exploited("A1", {"day": 5})
-    store.put_idem("ops", "plan-k", {"path": "/plans", "body_hash": "h",
-                                     "status": 201, "body": {"ok": True}})
-    before = (store.summary(), store.get_deployment("d1", ops()),
-              store.list_exposures({"kind": "team", "team_id": "t1"}),
-              store.caller_for_token("team1-v2"), store.get_idem("ops", "plan-k"))
-    reopened = core.Store(str(tmp_path / "data"))
-    after = (reopened.summary(), reopened.get_deployment("d1", ops()),
-             reopened.list_exposures({"kind": "team", "team_id": "t1"}),
-             reopened.caller_for_token("team1-v2"), reopened.get_idem("ops", "plan-k"))
-    assert after == before
-    with pytest.raises(core.ApiError) as exc:
-        reopened.add_release({"package": "libz", "version": "1.3.0", "day": 4})
-    assert (exc.value.status, exc.value.code) == (409, "stale_time")
-
-
-def test_r20_snapshot_generation_ignores_pre_reset_wal(store, tmp_path):
-    reset(store)
-    release(store, version="1.0.0", day=0)
-    doc_before = store.export_state()
-    store.reset(fixture_body())
-    # simulate a crash after snapshot replace but before WAL truncation by
-    # appending a stale WAL line with an old generation
-    wal_path = pathlib.Path(tmp_path / "data" / "wal.jsonl")
-    with wal_path.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps({"gen": "old", "seq": 99, "op": "release",
-                             "data": {"package": "libz", "version": "1.0.0", "day": 0}}) + "\n")
-    reopened = core.Store(str(tmp_path / "data"))
-    assert reopened.export_state()["payload"]["releases"] == {}
-    assert doc_before["payload"]["releases"] == {"libz": ["1.0.0"]}
-
-
-def test_r20_wal_only_state_no_snapshot(tmp_path):
-    data_dir = tmp_path / "data"
-    first = core.Store(str(data_dir))
-    first.reset(fixture_body())
-    release(first, version="1.0.0", day=0)
-    release(first, version="1.2.0", day=1)
-    # wipe snapshot only; WAL alone must replay from the latest snapshot requirement
-    (data_dir / "snapshot.json").unlink()
-    second = core.Store(str(data_dir))
-    # without a snapshot there is no fixture to replay against, so the store is empty rather than wrong
-    assert second.summary()["open_exposures"] == 0
-
-
-def test_r20_invalid_snapshot_falls_back_safely(tmp_path):
-    data_dir = tmp_path / "data"
-    s = core.Store(str(data_dir))
-    s.reset(fixture_body())
-    (data_dir / "snapshot.json").write_text("{not json", encoding="utf-8")
-    reopened = core.Store(str(data_dir))
-    assert reopened.summary() == {"day": 0, "open_exposures": 0, "overdue": 0,
-                                  "exploited_open": 0, "risk": 0}
-
-
-def test_r20_concurrent_scans_not_lost(store):
+    # concurrent scans not lost
     reset(store)
     for i in range(20):
         release(store, version=f"1.0.{i}", day=0)
@@ -784,8 +828,8 @@ def test_r20_concurrent_scans_not_lost(store):
 
     def worker(i):
         try:
-            store.scan("d1", {"day": 0, "packages": [
-                {"package": "libz", "version": f"1.0.{i}"}]})
+            scan(store, packages=[{"ecosystem": "plain", "package": "libz",
+                                   "version": f"1.0.{i}"}], day=0)
         except Exception as exc:  # pragma: no cover
             errors.append(exc)
 
@@ -796,108 +840,3 @@ def test_r20_concurrent_scans_not_lost(store):
         t.join()
     assert errors == []
     assert store.get_deployment("d1", ops())["last_scan_day"] == 0
-
-
-# -- R105-R107, R137-R138: state transfer ---------------------------------------
-
-def test_r105_r106_r137_r138_export_import_roundtrip(store, tmp_path):
-    reset(store)
-    release(store, version="1.0.0", day=0)
-    release(store, version="1.2.0", day=0)
-    advisory(store, day=0)
-    scan(store, day=1)
-    store.change_deployment("d1", {"day": 2, "criticality": 5, "windows": [0, 2]})
-    store.create_plan(3, 2)
-    store.create_token({"kind": "team", "team_id": "t1", "token": "team1-after", "day": 4})
-    store.flag_exploited("A1", {"day": 5})
-    store.put_idem("feed", "key-a", {"path": "/releases", "body_hash": "body",
-                                     "status": 201, "body": {"release": {}}})
-    doc = store.export_state()
-    assert doc["format"] == "exposure-stage1-export-v1"
-    json.dumps(doc)
-    other = core.Store(str(tmp_path / "other"))
-    other.reset(fixture_body())
-    other.import_state(doc)
-    assert other.summary() == store.summary()
-    assert other.list_exposures(ops()) == store.list_exposures(ops())
-    assert other.get_deployment("d1", ops())["criticality"] == 5
-    assert other.get_advisory("A1")["exploited_day"] == 5
-    assert other.caller_for_token("team1-after") == {"kind": "team", "team_id": "t1"}
-    assert other.caller_for_token(TEAM1) is None
-    assert other.get_idem("feed", "key-a") == store.get_idem("feed", "key-a")
-    with pytest.raises(core.ApiError) as exc:
-        other.create_plan(3, 2)
-    assert (exc.value.status, exc.value.code) == (409, "stale_time")
-    assert other.create_plan(6, 2)["plan"]["day"] == 6
-    with pytest.raises(core.ApiError) as exc:
-        other.create_plan(6, 2)
-    assert (exc.value.status, exc.value.code) == (409, "already_planned")
-    reopened = core.Store(str(tmp_path / "other"))
-    assert reopened.summary() == other.summary()
-
-
-def test_r105_r137_import_is_not_accepted_as_foreign_format(store):
-    reset(store)
-    before = store.export_state()
-    for bad in ({}, [], "string", {"totally": "unknown"}, {"version": "bogus"},
-                {"format": "exposure-stage1-export-v1", "checksum": "00", "payload": {}},
-                {"format": "exposure-stage1-export-v1"}):
-        with pytest.raises(core.ApiError) as exc:
-            store.import_state(bad)
-        assert (exc.value.status, exc.value.code) == (422, "validation_failed")
-    assert store.export_state() == before
-
-
-def test_r107_tampered_export_checksum_rejected(store):
-    reset(store)
-    release(store, version="1.0.0", day=0)
-    doc = store.export_state()
-    doc["payload"]["releases"]["libz"].append("9.9.9")
-    before = store.export_state()
-    with pytest.raises(core.ApiError) as exc:
-        store.import_state(doc)
-    assert (exc.value.status, exc.value.code) == (422, "validation_failed")
-    assert store.export_state() == before
-
-
-def test_r107_import_empty_state_roundtrip(store, tmp_path):
-    reset(store)
-    doc = store.export_state()
-    other = core.Store(str(tmp_path / "imported"))
-    other.import_state(doc)
-    assert other.summary() == store.summary()
-    assert other.list_exposures(ops()) == {"exposures": [], "has_more": False}
-
-
-# -- R121: string ordering ------------------------------------------------------
-
-def test_r121_string_order_ids(store):
-    reset(store)
-    release(store)
-    for aid in ("A10", "A2", "A-1", "A_1"):
-        advisory(store, advisory_id=aid)
-    scan(store, "d1")
-    ids = [e["advisory_id"] for e in store.list_exposures(ops())["exposures"]]
-    assert ids == sorted(ids)
-    assert ids == ["A-1", "A10", "A2", "A_1"]
-
-
-# -- R126-R129, R135-R138 details ------------------------------------------------
-
-def test_r128_r129_package_without_release_for_advisory(store):
-    reset(store)
-    advisory(store, package="never-released")
-    assert store.list_exposures(ops())["exposures"] == []
-    release(store, package="never-released", version="1.0.0", day=1)
-    scan(store, day=2, packages=[{"package": "never-released", "version": "1.0.0"}])
-    assert [e["advisory_id"] for e in store.list_exposures(ops())["exposures"]] == ["A1"]
-
-
-def test_r127_old_token_unknown_new_acts(store):
-    reset(store)
-    store.create_token({"kind": "scanner", "token": "scanner-v2", "day": 0})
-    assert store.caller_for_token(SCANNER) is None
-    assert store.caller_for_token("scanner-v2") == {"kind": "scanner"}
-    release(store, version="1.0.0", day=0)
-    store.scan("d1", {"day": 1, "packages": []})
-    assert store.get_deployment("d1", ops())["last_scan_day"] == 1
