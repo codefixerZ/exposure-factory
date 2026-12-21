@@ -75,7 +75,8 @@ class ImportStage3SpecTest(S4Test):
             new = self.advisory_get(a)
             self.assertIsNone(new["amended_day"])
             self.assertIsNone(new["withdrawn_day"])
-            self.assertEqual({k: v for k, v in new.items() if k not in ("amended_day", "withdrawn_day")}, old)
+            self.assertEqual({k: v for k, v in new.items() if k not in ("amended_day", "withdrawn_day")},
+                             old["advisory"])
 
     def test_s4_r42_the_quarter_continues_from_where_the_export_left_it(self):
         """Plans of the same day, stale days and freezes of the document are kept; the new features work."""

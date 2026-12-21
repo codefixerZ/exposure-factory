@@ -57,13 +57,15 @@ class KnownSpecTest(S4Test):
         self.raise_day(11)
         self.assertEqual(self.summ(as_of=6, known=11)["day"], 6)
 
-    def test_s4_r28_team_tokens_may_use_known_and_no_token_is_401(self):
-        """A team token may use known; a bad known is still 422 for it."""
+    def test_s4_r28_team_tokens_may_use_known_on_exposures_and_summary_stays_ops_only(self):
+        """A team token reads exposures with known (bad known is 422); the summary is ops only, no token is 401."""
         self.late_world()
         self.err(self.s.get("/summary?as_of=6&known=7", token=None), 401, "unauthenticated")
-        self.assertEqual(self.s.get("/summary?as_of=6&known=7", token=sp.TEAM1).status, 200)
-        self.assertEqual(self.s.get("/exposures?as_of=6&known=7", token=sp.TEAM2).status, 200)
-        self.err(self.s.get("/summary?as_of=6&known=11", token=sp.TEAM1), 422, "validation_failed")
+        self.err(self.s.get("/summary?as_of=6&known=7", token=sp.TEAM1), 403, "forbidden")
+        self.assertEqual(self.s.get("/exposures?as_of=6&known=7", token=sp.TEAM1).json()["exposures"], [])
+        self.assertEqual(self.s.get("/exposures?as_of=6&known=10", token=sp.TEAM2).json()["exposures"], [])
+        self.assertEqual(len(self.s.get("/exposures?as_of=6&known=10", token=sp.TEAM1).json()["exposures"]), 1)
+        self.err(self.s.get("/exposures?as_of=6&known=11", token=sp.TEAM1), 422, "validation_failed")
 
     # -- meaning ------------------------------------------------------------------------------
     def test_s4_r29_a_scan_accepted_after_a_later_day_is_unknown_before_that_day_ended(self):
