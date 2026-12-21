@@ -153,6 +153,7 @@ def make_handler(store):
 
         # -- plumbing ------------------------------------------------------
         def _dispatch(self, method: str) -> None:
+            self._body_consumed = False
             try:
                 status, payload = self._handle(method)
             except _HttpError as exc:
@@ -162,7 +163,25 @@ def make_handler(store):
             except Exception as exc:  # pragma: no cover - defensive 500 envelope
                 traceback.print_exc(file=sys.stderr)
                 status, payload = 500, _error_body("internal_error", str(exc))
+            self._discard_unread_body()
             self._send(status, payload)
+
+        def _discard_unread_body(self) -> None:
+            if self._body_consumed:
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = -1
+            if length == 0:
+                return
+            if 0 < length <= 1 << 20:
+                try:
+                    self.rfile.read(length)
+                    return
+                except OSError:
+                    pass
+            self.close_connection = True
 
         def _send(self, status: int, payload) -> None:
             if status == 204 or payload is None:
@@ -198,6 +217,7 @@ def make_handler(store):
                 if length < 0:
                     raise _HttpError(422, "validation_failed", "invalid Content-Length")
                 raw = self.rfile.read(length) if length else b""
+                self._body_consumed = True
             if not raw:
                 raise _HttpError(422, "validation_failed", "malformed body")
             try:

@@ -1001,3 +1001,21 @@ def test_fifty_concurrent_health_requests_all_return_200(server):
     for t in threads:
         t.join(timeout=10)
     assert results == [200] * 50
+
+
+def test_refused_request_with_body_leaves_connection_usable(server):
+    srv, _ = server
+    conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=2.0)
+    try:
+        body = json.dumps({"day": 1, "pad": "x" * 200}).encode()
+        conn.request("POST", "/releases", body=body,
+                     headers={"Content-Type": "application/json"})
+        first = conn.getresponse()
+        first.read()
+        assert first.status == 401
+        conn.request("GET", "/health")
+        second = conn.getresponse()
+        second.read()
+        assert second.status == 200
+    finally:
+        conn.close()
