@@ -1,0 +1,13 @@
+diff --git a/stage-4/core.py b/stage-4/core.py
+index b1a95fd..2d8bc3b 100644
+--- a/stage-4/core.py
++++ b/stage-4/core.py
+@@ -1600,7 +1600,7 @@ class Store:
+         with self._lock:
+             best = None
+             for start, until in self.acceptances.get((deployment_id, advisory_id), ()):
+-                if start <= day <= until and (best is None or until > best):
++                if start <= day <= until and (best is None or until < best):
+                     best = until
+             return best
+ 

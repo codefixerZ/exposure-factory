@@ -1,0 +1,13 @@
+diff --git a/stage-4/core.py b/stage-4/core.py
+index b1a95fd..234bfbd 100644
+--- a/stage-4/core.py
++++ b/stage-4/core.py
+@@ -1614,8 +1614,6 @@ class Store:
+         return (events[0] if found is None else found)[1]
+ 
+     def _weight(self, deployment_id: str, advisory_id: str, fix_by: int, day: int) -> int:
+-        if self.accepted_on(deployment_id, advisory_id, day):
+-            return 0
+         change = self._at(self.dep_changes[deployment_id], day)
+         weight = change[1] * self._severity_at(advisory_id, day)
+         exploited_day = self._advisories[advisory_id]["exploited_day"]

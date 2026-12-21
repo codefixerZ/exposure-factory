@@ -1,0 +1,16 @@
+diff --git a/stage-4/http_api.py b/stage-4/http_api.py
+index ab36485..4f824a4 100644
+--- a/stage-4/http_api.py
++++ b/stage-4/http_api.py
+@@ -420,9 +420,8 @@ def make_handler(store):
+             if route == "advisory_amend":
+                 advisory_id = params["advisory_id"]
+                 self._require_advisory(advisory_id)
+-                return self._mutating(
+-                    caller, path, core.validate_amendment_body,
+-                    lambda data: store.amend_advisory(advisory_id, data), 200)
++                _b = core.validate_amendment_body(self._json_object())
++                return 200, store.amend_advisory(advisory_id, _b)
+ 
+             if route == "advisory_withdraw":
+                 advisory_id = params["advisory_id"]

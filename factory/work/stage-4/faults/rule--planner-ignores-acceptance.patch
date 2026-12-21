@@ -1,0 +1,13 @@
+diff --git a/stage-4/planner.py b/stage-4/planner.py
+index fd91352..7f2827e 100644
+--- a/stage-4/planner.py
++++ b/stage-4/planner.py
+@@ -466,8 +466,6 @@ def _exposures(ctx: _Ctx) -> list[_Exposure]:
+         advisory_id = row.get("advisory_id")
+         if package is None or dep not in ctx.deployments or not ctx.eligible(dep):
+             continue
+-        if ctx.store.accepted_on(dep, advisory_id, ctx.day):
+-            continue
+         key = (row.get("ecosystem", "plain"), package)
+         running = ctx.running(dep).get(key)
+         if running is None:

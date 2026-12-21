@@ -1,0 +1,13 @@
+diff --git a/stage-4/core.py b/stage-4/core.py
+index b1a95fd..72fa320 100644
+--- a/stage-4/core.py
++++ b/stage-4/core.py
+@@ -1636,7 +1636,7 @@ class Store:
+             return self._weight(deployment_id, advisory_id, fix_by, day)
+ 
+     def _fix_by(self, ep: dict, day: int) -> int:
+-        return ep["opened_day"] + _fix_by_offset(self._severity_at(ep["advisory_id"], day))
++        return ep["opened_day"] + _fix_by_offset(self._severity_at(ep["advisory_id"], ep["opened_day"]))
+ 
+     def _items_live(self) -> list:
+         found = []

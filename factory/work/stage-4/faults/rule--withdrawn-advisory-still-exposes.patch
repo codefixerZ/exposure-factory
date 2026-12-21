@@ -1,0 +1,13 @@
+diff --git a/stage-4/core.py b/stage-4/core.py
+index b1a95fd..1e7afa0 100644
+--- a/stage-4/core.py
++++ b/stage-4/core.py
+@@ -1799,7 +1799,7 @@ class Store:
+                  day: int, row: dict) -> None:
+         advisory_id = row["advisory_id"]
+         version = packages.get((row["ecosystem"], row["package"]))
+-        holds = (row["withdrawn_day"] is None and version is not None
++        holds = (version is not None
+                  and _covered(row["ecosystem"], version, row["ranges"]))
+         current = held.get(advisory_id)
+         if holds:

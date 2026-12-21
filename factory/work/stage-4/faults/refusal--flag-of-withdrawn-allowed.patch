@@ -1,0 +1,13 @@
+diff --git a/stage-4/core.py b/stage-4/core.py
+index b1a95fd..392dcea 100644
+--- a/stage-4/core.py
++++ b/stage-4/core.py
+@@ -2097,8 +2097,6 @@ class Store:
+             row = self._advisories.get(advisory_id)
+             if row is None:
+                 raise ApiError(404, "not_found", "unknown advisory")
+-            if row["withdrawn_day"] is not None:
+-                raise ApiError(409, "withdrawn", "advisory is withdrawn")
+             if row["exploited_day"] is not None:
+                 raise ApiError(409, "already_exploited", "advisory already exploited")
+             payload = {"advisory_id": advisory_id, "day": data["day"]}

@@ -1,0 +1,13 @@
+diff --git a/stage-4/core.py b/stage-4/core.py
+index b1a95fd..36a2f7e 100644
+--- a/stage-4/core.py
++++ b/stage-4/core.py
+@@ -2230,8 +2230,6 @@ class Store:
+             self._stale(data["day"])
+             deployment_id, advisory_id = data["deployment_id"], data["advisory_id"]
+             self._own_deployment(deployment_id, caller)
+-            if advisory_id not in self.dep_open.get(deployment_id, {}):
+-                raise ApiError(409, "not_exposed", "no open exposure to the advisory")
+             payload = {"deployment_id": deployment_id, "advisory_id": advisory_id,
+                        "from": data["day"], "until": data["until"], "day": data["day"]}
+             self._commit("accept", payload)

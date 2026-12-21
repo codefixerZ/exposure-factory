@@ -1,0 +1,13 @@
+diff --git a/stage-4/core.py b/stage-4/core.py
+index b1a95fd..1ab4d2c 100644
+--- a/stage-4/core.py
++++ b/stage-4/core.py
+@@ -2103,7 +2103,7 @@ class Store:
+                 raise ApiError(409, "already_exploited", "advisory already exploited")
+             payload = {"advisory_id": advisory_id, "day": data["day"]}
+             if data.get("since") is not None:
+-                if data["since"] < row["published_day"]:
++                if data["since"] <= row["published_day"]:
+                     raise ApiError(409, "before_publication", "since is before publication")
+                 payload["since"] = data["since"]
+             self._commit("exploited", payload)

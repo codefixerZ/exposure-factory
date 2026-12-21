@@ -1,0 +1,13 @@
+diff --git a/stage-4/core.py b/stage-4/core.py
+index b1a95fd..656767e 100644
+--- a/stage-4/core.py
++++ b/stage-4/core.py
+@@ -1700,7 +1700,7 @@ class Store:
+     def _scratch(self, known: int) -> "Store":
+         size = 0
+         for entry in self._journal:
+-            if _entry_day(entry) > known:
++            if _entry_day(entry) > known + 1:
+                 break
+             size += 1
+         best = None
