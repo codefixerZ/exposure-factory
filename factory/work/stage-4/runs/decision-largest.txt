@@ -1,0 +1,49 @@
+{"policy": "reference", "seed": 101, "scenario": "largest", "profile": "standard", "loss": 1025584969, "slowest": 0.253, "seconds": 146.8}
+{"policy": "improved", "seed": 101, "scenario": "largest", "profile": "standard", "loss": 565140372, "slowest": 0.289, "seconds": 123.2}
+{"policy": "reference", "seed": 202, "scenario": "largest", "profile": "standard", "loss": 1237654149, "slowest": 0.212, "seconds": 149.6}
+{"policy": "improved", "seed": 202, "scenario": "largest", "profile": "standard", "loss": 764087024, "slowest": 0.305, "seconds": 115.5}
+{"policy": "reference", "seed": 303, "scenario": "largest", "profile": "standard", "loss": 781506437, "slowest": 0.143, "seconds": 120.5}
+{"policy": "improved", "seed": 303, "scenario": "largest", "profile": "standard", "loss": 435596019, "slowest": 0.246, "seconds": 95.7}
+{"policy": "reference", "seed": 404, "scenario": "largest", "profile": "standard", "loss": 1081752829, "slowest": 0.182, "seconds": 160.6}
+{"policy": "improved", "seed": 404, "scenario": "largest", "profile": "standard", "loss": 454161704, "slowest": 0.296, "seconds": 115.2}
+{"policy": "reference", "seed": 505, "scenario": "largest", "profile": "standard", "loss": 573370139, "slowest": 0.121, "seconds": 111.3}
+{"policy": "improved", "seed": 505, "scenario": "largest", "profile": "standard", "loss": 263500752, "slowest": 0.192, "seconds": 83.0}
+{"policy": "reference", "seed": 101, "scenario": "largest", "profile": "shared", "loss": 1612754789, "slowest": 0.16, "seconds": 158.9}
+{"policy": "improved", "seed": 101, "scenario": "largest", "profile": "shared", "loss": 664246848, "slowest": 0.319, "seconds": 126.1}
+{"policy": "reference", "seed": 202, "scenario": "largest", "profile": "shared", "loss": 1549000924, "slowest": 0.168, "seconds": 140.1}
+{"policy": "improved", "seed": 202, "scenario": "largest", "profile": "shared", "loss": 624212577, "slowest": 0.283, "seconds": 117.4}
+{"policy": "reference", "seed": 303, "scenario": "largest", "profile": "shared", "loss": 1170463201, "slowest": 0.147, "seconds": 127.7}
+{"policy": "improved", "seed": 303, "scenario": "largest", "profile": "shared", "loss": 407056381, "slowest": 0.227, "seconds": 93.9}
+{"policy": "reference", "seed": 404, "scenario": "largest", "profile": "shared", "loss": 2031590603, "slowest": 0.348, "seconds": 174.8}
+{"policy": "improved", "seed": 404, "scenario": "largest", "profile": "shared", "loss": 920004260, "slowest": 0.522, "seconds": 123.4}
+{"policy": "reference", "seed": 505, "scenario": "largest", "profile": "shared", "loss": 1120998854, "slowest": 0.199, "seconds": 124.6}
+{"policy": "improved", "seed": 505, "scenario": "largest", "profile": "shared", "loss": 306589981, "slowest": 0.217, "seconds": 77.5}
+{"policy": "reference", "seed": 101, "scenario": "largest", "profile": "staggered", "loss": 1623623222, "slowest": 0.181, "seconds": 161.4}
+{"policy": "improved", "seed": 101, "scenario": "largest", "profile": "staggered", "loss": 652947963, "slowest": 0.304, "seconds": 121.3}
+{"policy": "reference", "seed": 202, "scenario": "largest", "profile": "staggered", "loss": 1548747087, "slowest": 0.147, "seconds": 148.6}
+{"policy": "improved", "seed": 202, "scenario": "largest", "profile": "staggered", "loss": 613246387, "slowest": 0.269, "seconds": 122.9}
+{"policy": "reference", "seed": 303, "scenario": "largest", "profile": "staggered", "loss": 1173923045, "slowest": 0.159, "seconds": 128.6}
+{"policy": "improved", "seed": 303, "scenario": "largest", "profile": "staggered", "loss": 436834346, "slowest": 0.172, "seconds": 95.4}
+{"policy": "reference", "seed": 404, "scenario": "largest", "profile": "staggered", "loss": 1642134867, "slowest": 0.199, "seconds": 157.3}
+{"policy": "improved", "seed": 404, "scenario": "largest", "profile": "staggered", "loss": 618407184, "slowest": 0.289, "seconds": 120.3}
+{"policy": "reference", "seed": 505, "scenario": "largest", "profile": "staggered", "loss": 1139489151, "slowest": 0.128, "seconds": 126.2}
+{"policy": "improved", "seed": 505, "scenario": "largest", "profile": "staggered", "loss": 325368590, "slowest": 0.209, "seconds": 78.4}
+{"policy": "reference", "seed": 101, "scenario": "largest", "profile": "interrupted", "loss": 1691478192, "slowest": 0.179, "seconds": 157.0}
+{"policy": "improved", "seed": 101, "scenario": "largest", "profile": "interrupted", "loss": 763062471, "slowest": 0.312, "seconds": 128.8}
+{"policy": "reference", "seed": 202, "scenario": "largest", "profile": "interrupted", "loss": 1648949396, "slowest": 0.183, "seconds": 145.9}
+{"policy": "improved", "seed": 202, "scenario": "largest", "profile": "interrupted", "loss": 717364012, "slowest": 0.294, "seconds": 115.8}
+{"policy": "reference", "seed": 303, "scenario": "largest", "profile": "interrupted", "loss": 1261905473, "slowest": 0.16, "seconds": 127.2}
+{"policy": "improved", "seed": 303, "scenario": "largest", "profile": "interrupted", "loss": 507391702, "slowest": 0.268, "seconds": 95.7}
+{"policy": "reference", "seed": 404, "scenario": "largest", "profile": "interrupted", "loss": 2133892734, "slowest": 0.381, "seconds": 185.0}
+{"policy": "improved", "seed": 404, "scenario": "largest", "profile": "interrupted", "loss": 1007885639, "slowest": 0.558, "seconds": 129.6}
+{"policy": "reference", "seed": 505, "scenario": "largest", "profile": "interrupted", "loss": 1260116028, "slowest": 0.197, "seconds": 139.0}
+{"policy": "improved", "seed": 505, "scenario": "largest", "profile": "interrupted", "loss": 371233863, "slowest": 0.213, "seconds": 80.4}
+--- summary: scenario profile policy | n | mean loss | worst loss | broke | slowest
+('largest', 'interrupted', 'improved') 5 673387537 1007885639 0 0.558
+('largest', 'interrupted', 'reference') 5 1599268365 2133892734 0 0.381
+('largest', 'shared', 'improved') 5 584422009 920004260 0 0.522
+('largest', 'shared', 'reference') 5 1496961674 2031590603 0 0.348
+('largest', 'staggered', 'improved') 5 529360894 652947963 0 0.304
+('largest', 'staggered', 'reference') 5 1425583474 1642134867 0 0.199
+('largest', 'standard', 'improved') 5 496497174 764087024 0 0.305
+('largest', 'standard', 'reference') 5 939973705 1237654149 0 0.253

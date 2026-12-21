@@ -10,6 +10,7 @@ under ``factory/work/stage-4/win-rule.md``.
 from __future__ import annotations
 
 import functools
+import gc
 import itertools
 import importlib.util
 import logging
@@ -41,7 +42,7 @@ Key = tuple  # (ecosystem, package)
 _PLAN_IDS = itertools.count()
 CAP_HITS = [0]
 SEARCH_NODE_CAP = 60000
-BUNDLE_BUDGET = 0.15
+BUNDLE_BUDGET = 0.1
 
 
 def _policy(policy: str | None = None) -> str:
@@ -498,8 +499,14 @@ def _complete(ctx: _Ctx, plan: _Plan, exposures: list[_Exposure], pick) -> None:
     passed: dict[int, tuple] = {}
     while True:
         added = False
+        full = plan.cost >= ctx.slots
+        shared = {(group[0], group[1]) for group in plan.groups} if full else None
+        if full and not shared:
+            return
         for index, exposure in enumerate(exposures):
             if plan.has(exposure.dep, exposure.key):
+                continue
+            if full and exposure.key not in shared:
                 continue
             tag = (plan.cost, len(plan.groups), len(plan.moves.get(exposure.dep, ())))
             if passed.get(index) == tag:
@@ -514,6 +521,8 @@ def _complete(ctx: _Ctx, plan: _Plan, exposures: list[_Exposure], pick) -> None:
             continue
         for exposure in exposures:
             if plan.has(exposure.dep, exposure.key):
+                continue
+            if full and exposure.key not in shared:
                 continue
             chosen = find_set(ctx, plan, exposure.dep, exposure.key, exposure.closers)
             if chosen is not None:
@@ -697,11 +706,12 @@ def _improved_plan(store, day: int, slots: int) -> list[dict]:
             if count == 0:
                 continue
             any_closer = True
+            score = (net, count, _version_key(key[0], version))
+            if best is not None and score <= best[0]:
+                continue
             if not alone(dep, key, version):
                 continue
-            score = (net, count, _version_key(key[0], version))
-            if best is None or score > best[0]:
-                best = (score, version)
+            best = (score, version)
         if key[0] == "plain":
             if best is not None:
                 singles.append({"dep": dep, "key": key, "version": best[1],
@@ -719,8 +729,11 @@ def _improved_plan(store, day: int, slots: int) -> list[dict]:
         return max((net_value(dep_, key_, v)[0] for v in candidate_versions(key_)
                     if ctx.older(key_[0], running_, v)), default=0.0)
 
-    blocked.sort(key=lambda item: -blocked_value(item))
     ctx.deadline = time.monotonic() + BUNDLE_BUDGET
+    ranked = []
+    for item in blocked:
+        ranked.append((-blocked_value(item) if time.monotonic() < ctx.deadline else 0.0))
+    blocked = [item for _, item in sorted(zip(ranked, blocked), key=lambda pair: pair[0])]
     for dep, key in blocked:
         if time.monotonic() > ctx.deadline:
             break
@@ -957,6 +970,16 @@ def _valid_plan(store, day: int, slots: int, upgrades: Any) -> bool:
 
 def build_plan(store, day: int, slots: int, policy: str | None = None) -> list[dict]:
     """Return the upgrades for ``day`` under the selected policy."""
+    collecting = gc.isenabled()
+    gc.disable()
+    try:
+        return _build_plan(store, day, slots, policy)
+    finally:
+        if collecting:
+            gc.enable()
+
+
+def _build_plan(store, day: int, slots: int, policy: str | None) -> list[dict]:
     selected = _policy(policy)
     if selected == "improved":
         try:

@@ -39,3 +39,9 @@ Routes: `POST /advisories/{id}/amendments` and `/withdrawal` (feed; Idempotency-
 - `known` at or above the highest accepted day reads the live store; `known` given without `as_of` is 422.
 - Import of a stage-1/2/3 document sets `known_floor` and the as_of floor to the highest day of the document (R44, decisions: "import sets import_floor"); a stage-4 export carries its own floors, baseline and journal unchanged.
 - Late scan bound (R22, V22.1): gap = highest accepted day - scan day; gap <= 14 is accepted, gap 15 is 409 stale_time (spec: "up to 14 lower").
+
+## Optimiser (4-planner) assumptions
+- `accepted_on(dep, adv, day)` is called once per open exposure row in `_exposures`; the guard's rule-4 recount uses the same list, so accepted exposures do not count for rule 4 and a plan that happens to close one is still valid (R38, R45; stage-4 decisions "planner.py").
+- `improved` moves to the newest release of the same coverage class; spec §14 "a starting point, not a requirement" allows it (Verifier's plan tests accept any version outside the range, cb7fb95).
+- Speed only, no change to answers: when the slots are full `_complete` skips exposures whose package has no shared-slot group in the plan (they cannot join at zero extra cost), the singles loop checks legality only for a candidate that would be the best, the bundle ranking runs under the bundle deadline (BUNDLE_BUDGET 0.15 -> 0.1 s), and the garbage collector is paused for one call. Cause: 7000 open exposures late in the largest interrupted quarter took the slowest improved call to 0.95 s and one POST /plans over 1 s under 3 parallel runs; after the change 0.56 s. The pruning leaves the reference's answers byte-identical (checked on four medium cells).
+- Decision seed 404 largest interrupted was used to find that slowness (timing only; no loss-based tuning on decision seeds).

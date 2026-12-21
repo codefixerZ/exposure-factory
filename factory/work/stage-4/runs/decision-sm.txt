@@ -1,0 +1,97 @@
+{"policy": "reference", "seed": 101, "scenario": "small", "profile": "standard", "loss": 295776, "slowest": 0.014, "seconds": 0.5}
+{"policy": "improved", "seed": 101, "scenario": "small", "profile": "standard", "loss": 183696, "slowest": 0.015, "seconds": 0.5}
+{"policy": "reference", "seed": 202, "scenario": "small", "profile": "standard", "loss": 231143, "slowest": 0.015, "seconds": 0.4}
+{"policy": "improved", "seed": 202, "scenario": "small", "profile": "standard", "loss": 186530, "slowest": 0.015, "seconds": 0.5}
+{"policy": "reference", "seed": 303, "scenario": "small", "profile": "standard", "loss": 179694, "slowest": 0.014, "seconds": 0.4}
+{"policy": "improved", "seed": 303, "scenario": "small", "profile": "standard", "loss": 153342, "slowest": 0.015, "seconds": 0.5}
+{"policy": "reference", "seed": 404, "scenario": "small", "profile": "standard", "loss": 304525, "slowest": 0.014, "seconds": 0.5}
+{"policy": "improved", "seed": 404, "scenario": "small", "profile": "standard", "loss": 256738, "slowest": 0.013, "seconds": 0.5}
+{"policy": "reference", "seed": 505, "scenario": "small", "profile": "standard", "loss": 282923, "slowest": 0.014, "seconds": 0.5}
+{"policy": "improved", "seed": 505, "scenario": "small", "profile": "standard", "loss": 209534, "slowest": 0.015, "seconds": 0.6}
+{"policy": "reference", "seed": 101, "scenario": "small", "profile": "shared", "loss": 234927, "slowest": 0.014, "seconds": 0.6}
+{"policy": "improved", "seed": 101, "scenario": "small", "profile": "shared", "loss": 187412, "slowest": 0.015, "seconds": 0.6}
+{"policy": "reference", "seed": 202, "scenario": "small", "profile": "shared", "loss": 203946, "slowest": 0.014, "seconds": 0.6}
+{"policy": "improved", "seed": 202, "scenario": "small", "profile": "shared", "loss": 165365, "slowest": 0.014, "seconds": 0.6}
+{"policy": "reference", "seed": 303, "scenario": "small", "profile": "shared", "loss": 173079, "slowest": 0.017, "seconds": 0.6}
+{"policy": "improved", "seed": 303, "scenario": "small", "profile": "shared", "loss": 142585, "slowest": 0.015, "seconds": 0.5}
+{"policy": "reference", "seed": 404, "scenario": "small", "profile": "shared", "loss": 305779, "slowest": 0.014, "seconds": 0.5}
+{"policy": "improved", "seed": 404, "scenario": "small", "profile": "shared", "loss": 244315, "slowest": 0.014, "seconds": 0.5}
+{"policy": "reference", "seed": 505, "scenario": "small", "profile": "shared", "loss": 316293, "slowest": 0.014, "seconds": 0.5}
+{"policy": "improved", "seed": 505, "scenario": "small", "profile": "shared", "loss": 222515, "slowest": 0.014, "seconds": 0.5}
+{"policy": "reference", "seed": 101, "scenario": "small", "profile": "staggered", "loss": 225355, "slowest": 0.014, "seconds": 0.5}
+{"policy": "improved", "seed": 101, "scenario": "small", "profile": "staggered", "loss": 176502, "slowest": 0.015, "seconds": 0.6}
+{"policy": "reference", "seed": 202, "scenario": "small", "profile": "staggered", "loss": 222104, "slowest": 0.015, "seconds": 0.5}
+{"policy": "improved", "seed": 202, "scenario": "small", "profile": "staggered", "loss": 181036, "slowest": 0.014, "seconds": 0.5}
+{"policy": "reference", "seed": 303, "scenario": "small", "profile": "staggered", "loss": 178698, "slowest": 0.014, "seconds": 0.4}
+{"policy": "improved", "seed": 303, "scenario": "small", "profile": "staggered", "loss": 151290, "slowest": 0.015, "seconds": 0.5}
+{"policy": "reference", "seed": 404, "scenario": "small", "profile": "staggered", "loss": 309444, "slowest": 0.013, "seconds": 0.5}
+{"policy": "improved", "seed": 404, "scenario": "small", "profile": "staggered", "loss": 242876, "slowest": 0.014, "seconds": 0.6}
+{"policy": "reference", "seed": 505, "scenario": "small", "profile": "staggered", "loss": 259902, "slowest": 0.015, "seconds": 0.6}
+{"policy": "improved", "seed": 505, "scenario": "small", "profile": "staggered", "loss": 227510, "slowest": 0.015, "seconds": 0.6}
+{"policy": "reference", "seed": 101, "scenario": "small", "profile": "interrupted", "loss": 317239, "slowest": 0.015, "seconds": 0.6}
+{"policy": "improved", "seed": 101, "scenario": "small", "profile": "interrupted", "loss": 245282, "slowest": 0.015, "seconds": 0.6}
+{"policy": "reference", "seed": 202, "scenario": "small", "profile": "interrupted", "loss": 273519, "slowest": 0.014, "seconds": 0.5}
+{"policy": "improved", "seed": 202, "scenario": "small", "profile": "interrupted", "loss": 228371, "slowest": 0.015, "seconds": 0.6}
+{"policy": "reference", "seed": 303, "scenario": "small", "profile": "interrupted", "loss": 217235, "slowest": 0.015, "seconds": 0.6}
+{"policy": "improved", "seed": 303, "scenario": "small", "profile": "interrupted", "loss": 206465, "slowest": 0.016, "seconds": 0.7}
+{"policy": "reference", "seed": 404, "scenario": "small", "profile": "interrupted", "loss": 338121, "slowest": 0.014, "seconds": 0.5}
+{"policy": "improved", "seed": 404, "scenario": "small", "profile": "interrupted", "loss": 282396, "slowest": 0.014, "seconds": 0.5}
+{"policy": "reference", "seed": 505, "scenario": "small", "profile": "interrupted", "loss": 358723, "slowest": 0.014, "seconds": 0.5}
+{"policy": "improved", "seed": 505, "scenario": "small", "profile": "interrupted", "loss": 276384, "slowest": 0.016, "seconds": 0.5}
+{"policy": "reference", "seed": 101, "scenario": "medium", "profile": "standard", "loss": 30709208, "slowest": 0.017, "seconds": 4.1}
+{"policy": "improved", "seed": 101, "scenario": "medium", "profile": "standard", "loss": 12124791, "slowest": 0.026, "seconds": 4.1}
+{"policy": "reference", "seed": 202, "scenario": "medium", "profile": "standard", "loss": 10735931, "slowest": 0.02, "seconds": 3.6}
+{"policy": "improved", "seed": 202, "scenario": "medium", "profile": "standard", "loss": 6028033, "slowest": 0.029, "seconds": 4.0}
+{"policy": "reference", "seed": 303, "scenario": "medium", "profile": "standard", "loss": 10468732, "slowest": 0.032, "seconds": 3.9}
+{"policy": "improved", "seed": 303, "scenario": "medium", "profile": "standard", "loss": 5057803, "slowest": 0.025, "seconds": 4.0}
+{"policy": "reference", "seed": 404, "scenario": "medium", "profile": "standard", "loss": 13404576, "slowest": 0.026, "seconds": 4.0}
+{"policy": "improved", "seed": 404, "scenario": "medium", "profile": "standard", "loss": 5957093, "slowest": 0.023, "seconds": 3.8}
+{"policy": "reference", "seed": 505, "scenario": "medium", "profile": "standard", "loss": 8451305, "slowest": 0.028, "seconds": 4.0}
+{"policy": "improved", "seed": 505, "scenario": "medium", "profile": "standard", "loss": 3367349, "slowest": 0.016, "seconds": 3.6}
+{"policy": "reference", "seed": 101, "scenario": "medium", "profile": "shared", "loss": 45237818, "slowest": 0.026, "seconds": 4.4}
+{"policy": "improved", "seed": 101, "scenario": "medium", "profile": "shared", "loss": 16467861, "slowest": 0.029, "seconds": 4.3}
+{"policy": "reference", "seed": 202, "scenario": "medium", "profile": "shared", "loss": 14723758, "slowest": 0.016, "seconds": 3.7}
+{"policy": "improved", "seed": 202, "scenario": "medium", "profile": "shared", "loss": 7447397, "slowest": 0.032, "seconds": 3.8}
+{"policy": "reference", "seed": 303, "scenario": "medium", "profile": "shared", "loss": 23685998, "slowest": 0.018, "seconds": 3.8}
+{"policy": "improved", "seed": 303, "scenario": "medium", "profile": "shared", "loss": 10410976, "slowest": 0.025, "seconds": 3.8}
+{"policy": "reference", "seed": 404, "scenario": "medium", "profile": "shared", "loss": 26050048, "slowest": 0.035, "seconds": 3.9}
+{"policy": "improved", "seed": 404, "scenario": "medium", "profile": "shared", "loss": 10505728, "slowest": 0.04, "seconds": 4.0}
+{"policy": "reference", "seed": 505, "scenario": "medium", "profile": "shared", "loss": 27885122, "slowest": 0.018, "seconds": 3.8}
+{"policy": "improved", "seed": 505, "scenario": "medium", "profile": "shared", "loss": 14120310, "slowest": 0.018, "seconds": 3.9}
+{"policy": "reference", "seed": 101, "scenario": "medium", "profile": "staggered", "loss": 39548923, "slowest": 0.019, "seconds": 4.3}
+{"policy": "improved", "seed": 101, "scenario": "medium", "profile": "staggered", "loss": 14231332, "slowest": 0.023, "seconds": 4.3}
+{"policy": "reference", "seed": 202, "scenario": "medium", "profile": "staggered", "loss": 14881231, "slowest": 0.019, "seconds": 3.8}
+{"policy": "improved", "seed": 202, "scenario": "medium", "profile": "staggered", "loss": 7309871, "slowest": 0.023, "seconds": 3.9}
+{"policy": "reference", "seed": 303, "scenario": "medium", "profile": "staggered", "loss": 22897377, "slowest": 0.017, "seconds": 3.7}
+{"policy": "improved", "seed": 303, "scenario": "medium", "profile": "staggered", "loss": 9813887, "slowest": 0.021, "seconds": 3.8}
+{"policy": "reference", "seed": 404, "scenario": "medium", "profile": "staggered", "loss": 19780744, "slowest": 0.016, "seconds": 3.8}
+{"policy": "improved", "seed": 404, "scenario": "medium", "profile": "staggered", "loss": 8325895, "slowest": 0.023, "seconds": 3.7}
+{"policy": "reference", "seed": 505, "scenario": "medium", "profile": "staggered", "loss": 26569078, "slowest": 0.015, "seconds": 3.6}
+{"policy": "improved", "seed": 505, "scenario": "medium", "profile": "staggered", "loss": 11955577, "slowest": 0.017, "seconds": 3.5}
+{"policy": "reference", "seed": 101, "scenario": "medium", "profile": "interrupted", "loss": 48206399, "slowest": 0.017, "seconds": 4.3}
+{"policy": "improved", "seed": 101, "scenario": "medium", "profile": "interrupted", "loss": 20067774, "slowest": 0.035, "seconds": 4.5}
+{"policy": "reference", "seed": 202, "scenario": "medium", "profile": "interrupted", "loss": 16149280, "slowest": 0.016, "seconds": 3.8}
+{"policy": "improved", "seed": 202, "scenario": "medium", "profile": "interrupted", "loss": 8532583, "slowest": 0.03, "seconds": 3.6}
+{"policy": "reference", "seed": 303, "scenario": "medium", "profile": "interrupted", "loss": 25345104, "slowest": 0.016, "seconds": 3.5}
+{"policy": "improved", "seed": 303, "scenario": "medium", "profile": "interrupted", "loss": 12031311, "slowest": 0.028, "seconds": 3.6}
+{"policy": "reference", "seed": 404, "scenario": "medium", "profile": "interrupted", "loss": 27982744, "slowest": 0.024, "seconds": 3.9}
+{"policy": "improved", "seed": 404, "scenario": "medium", "profile": "interrupted", "loss": 12452275, "slowest": 0.042, "seconds": 4.0}
+{"policy": "reference", "seed": 505, "scenario": "medium", "profile": "interrupted", "loss": 29481598, "slowest": 0.015, "seconds": 3.8}
+{"policy": "improved", "seed": 505, "scenario": "medium", "profile": "interrupted", "loss": 15526891, "slowest": 0.02, "seconds": 3.4}
+--- summary: scenario profile policy | n | mean loss | worst loss | broke | slowest
+('medium', 'interrupted', 'improved') 5 13722167 20067774 0 0.042
+('medium', 'interrupted', 'reference') 5 29433025 48206399 0 0.024
+('medium', 'shared', 'improved') 5 11790454 16467861 0 0.04
+('medium', 'shared', 'reference') 5 27516549 45237818 0 0.035
+('medium', 'staggered', 'improved') 5 10327312 14231332 0 0.023
+('medium', 'staggered', 'reference') 5 24735471 39548923 0 0.019
+('medium', 'standard', 'improved') 5 6507014 12124791 0 0.029
+('medium', 'standard', 'reference') 5 14753950 30709208 0 0.032
+('small', 'interrupted', 'improved') 5 247780 282396 0 0.016
+('small', 'interrupted', 'reference') 5 300967 358723 0 0.015
+('small', 'shared', 'improved') 5 192438 244315 0 0.015
+('small', 'shared', 'reference') 5 246805 316293 0 0.017
+('small', 'staggered', 'improved') 5 195843 242876 0 0.015
+('small', 'staggered', 'reference') 5 239101 309444 0 0.015
+('small', 'standard', 'improved') 5 197968 256738 0 0.015
+('small', 'standard', 'reference') 5 258812 304525 0 0.015
