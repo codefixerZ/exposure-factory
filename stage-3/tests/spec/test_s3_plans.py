@@ -388,3 +388,59 @@ class PlanRequirementsSpecTest(S3Test):
 def reset_body_deps(rng, deps, windows):
     return reset_body([{"deployment_id": d, "team_id": "t1", "criticality": rng.randint(1, 5),
                         "windows": windows[d]} for d in deps])
+
+
+
+
+class PlanVolumeSpecTest(S3Test):
+
+    def test_s3_r35_r42_large_world_plan_answers_within_the_request_limit(self):
+        """40 deployments of 25 packages with requirements: the plan comes back within 1 s and obeys rule 3."""
+        rng = random.Random(20260904)
+        names = [f"pkg{i:02d}" for i in range(60)]
+        vers = ["1.0.0", "1.1.0", "2.0.0"]
+        deps = [f"v{i:02d}" for i in range(40)]
+        self.assertEqual(self.s.reset(reset_body([
+            {"deployment_id": d, "team_id": "t1", "criticality": rng.randint(1, 5), "windows": [0, 1, 2, 3, 4, 5, 6]}
+            for d in deps])).status, 204)
+        reqs = {}
+        for n in names:
+            for v in vers:
+                rl = []
+                if rng.random() < 0.5:
+                    for m in rng.sample([x for x in names if x != n], rng.randint(1, 3)):
+                        lo = rng.choice([None, "1.0.0", "1.1.0"])
+                        hi = rng.choice([None, "2.0.0", "9.0.0"])
+                        rl.append((m, lo, hi))
+                reqs[(n, v)] = rl
+                self.rel(n, v, requires=[rq(m, lo, hi) for m, lo, hi in rl])
+        for i, n in enumerate(names[:40]):
+            self.advisory(f"A{i:02d}", n, [{"introduced": None, "fixed": rng.choice(["1.1.0", "2.0.0"])}],
+                          severity=rng.randint(10, 100), day=0)
+        running = {}
+        for d in deps:
+            run = {n: rng.choice(vers) for n in rng.sample(names, 25)}
+            running[d] = run
+            self.scan(d, [{"package": n, "version": v} for n, v in sorted(run.items())], day=0)
+        resp = self.s.post("/plans", {"day": 1, "slots": 60}, token=sp.OPS, timeout=1.0)
+        self.assertEqual(resp.status, 201, resp.text()[:300])
+        ups = resp.json()["plan"]["upgrades"]
+        self.assertLessEqual(len(ups), 60)
+        self.assertGreater(len(ups), 0)
+        by = {}
+        for u in ups:
+            by.setdefault(u["deployment_id"], {})[u["package"]] = u["version"]
+        key = lambda t: tuple(int(x) for x in t.split("."))
+        for d, upgrades in by.items():
+            after = dict(running[d])
+            for n, v in upgrades.items():
+                self.assertIn(n, running[d])
+                self.assertGreater(key(v), key(running[d][n]))
+            after.update(upgrades)
+            for p, v in after.items():
+                for m, lo, hi in reqs[(p, v)]:
+                    if p in upgrades or m in upgrades:
+                        self.assertIn(m, after, f"{d}: {p} requires {m} which is not run")
+                        x = key(after[m])
+                        self.assertTrue((lo is None or x >= key(lo)) and (hi is None or x < key(hi)),
+                                        f"{d}: {p} {v} requires {m} {lo}..{hi}, runs {after[m]}")
