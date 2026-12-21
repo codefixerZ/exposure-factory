@@ -1,0 +1,14 @@
+diff --git a/stage-3/core.py b/stage-3/core.py
+index 61026fd..2e4ad9f 100644
+--- a/stage-3/core.py
++++ b/stage-3/core.py
+@@ -1339,8 +1339,7 @@ class Store:
+         return entries[index - 1] if index else None
+ 
+     def _check_as_of(self, as_of: Any) -> None:
+-        if not _is_int(as_of) or as_of < 0 or as_of > self.highest_day \
+-                or as_of < self.import_floor:
++        if not _is_int(as_of) or as_of < 0 or as_of > self.highest_day:
+             raise ApiError(422, "validation_failed", "invalid as_of")
+ 
+     def _advisory_view(self, row: dict) -> dict:

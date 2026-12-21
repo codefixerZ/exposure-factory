@@ -1,0 +1,13 @@
+diff --git a/stage-3/core.py b/stage-3/core.py
+index 61026fd..0d91a65 100644
+--- a/stage-3/core.py
++++ b/stage-3/core.py
+@@ -175,7 +175,7 @@ def validate_requires(ecosystem: str, package: str, value: Any) -> list[dict]:
+         if not isinstance(item, dict) or set(item) != {"package", "range"}:
+             raise _fail("invalid requirement")
+         name = validate_package(item["package"])
+-        if name == package or name in seen:
++        if name in seen:
+             raise _fail("invalid requirement package")
+         seen.add(name)
+         out.append({"package": name,

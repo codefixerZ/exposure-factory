@@ -1,0 +1,13 @@
+diff --git a/stage-3/graph.py b/stage-3/graph.py
+index c7ca504..5652acb 100644
+--- a/stage-3/graph.py
++++ b/stage-3/graph.py
+@@ -43,7 +43,7 @@ def via_map(running, requires_of):
+             seen.add(current)
+             result[current].add(source[1])
+             stack.extend(edges[current] - seen)
+-    return {key: sorted(names) for key, names in result.items()}
++    return {key: sorted(names, reverse=True) for key, names in result.items()}
+ 
+ 
+ def requirements_hold(running_after, requires_of, covered, upgraded):

@@ -1,0 +1,13 @@
+diff --git a/stage-3/core.py b/stage-3/core.py
+index 61026fd..0ce853b 100644
+--- a/stage-3/core.py
++++ b/stage-3/core.py
+@@ -1586,7 +1586,7 @@ class Store:
+                 advisory = self._advisories[row["advisory_id"]]
+                 exploited_day = advisory.get("exploited_day")
+                 exploited = exploited_day is not None and exploited_day <= day
+-                late = day > row["fix_by"]
++                late = day >= row["fix_by"]
+                 if late:
+                     overdue += 1
+                 if exploited:

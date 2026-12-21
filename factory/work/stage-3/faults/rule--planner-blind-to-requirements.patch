@@ -1,0 +1,13 @@
+diff --git a/stage-3/planner.py b/stage-3/planner.py
+index e1170c6..5f24390 100644
+--- a/stage-3/planner.py
++++ b/stage-3/planner.py
+@@ -161,7 +161,7 @@ class _Ctx:
+         cache_key = (eco, pkg, _version_key(eco, version))
+         found = self._requires.get(cache_key)
+         if found is None:
+-            rows = self.store.requires_of(eco, pkg, version) or []
++            rows = []
+             found = tuple((row["package"], row["range"]) for row in rows)
+             self._requires[cache_key] = found
+         return found

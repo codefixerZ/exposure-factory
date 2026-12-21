@@ -1,0 +1,13 @@
+diff --git a/stage-3/core.py b/stage-3/core.py
+index 61026fd..c89f0d6 100644
+--- a/stage-3/core.py
++++ b/stage-3/core.py
+@@ -167,7 +167,7 @@ def validate_reset_body(body: Any) -> dict:
+ 
+ 
+ def validate_requires(ecosystem: str, package: str, value: Any) -> list[dict]:
+-    if not isinstance(value, list) or len(value) > 10:
++    if not isinstance(value, list) or len(value) > 11:
+         raise _fail("invalid requires")
+     seen: set[str] = set()
+     out: list[dict] = []

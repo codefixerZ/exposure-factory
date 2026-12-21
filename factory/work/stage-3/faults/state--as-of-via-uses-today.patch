@@ -1,0 +1,15 @@
+diff --git a/stage-3/core.py b/stage-3/core.py
+index 61026fd..576813e 100644
+--- a/stage-3/core.py
++++ b/stage-3/core.py
+@@ -1517,8 +1517,8 @@ class Store:
+             dep_id = key[0]
+             if dep_id not in cache:
+                 scan = self._at(self.dep_scans[dep_id], day)
+-                running = {} if scan is None else {(e, p): v for e, p, v in scan[1]}
+-                cache[dep_id] = graph.via_map(running, self.requires_of)
++                running = dict(self.deployments_data[dep_id]["packages"]) if False else ({} if scan is None else {(e, p): v for e, p, v in scan[1]})
++                cache[dep_id] = graph.via_map(self.deployments_data[dep_id]["packages"], self.requires_of)
+             via = cache[dep_id].get((row["ecosystem"], row["package"]), [])
+             views.append(self._exposure_view(key, row, via, day))
+         return views
