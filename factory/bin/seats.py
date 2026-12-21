@@ -122,7 +122,7 @@ def secrets(name):
     path = pathlib.Path(state) / "secrets" / f"{name}.env"
     if not path.is_file():
         return [f"{name}: {path} is missing (DF_BASE_URL=... and DF_API_KEY=...)"]
-    plan = re.search(r"^(?:export )?DF_AUTH=(chatgpt|commandcode|antigravity)\s*$", path.read_text(), re.M)
+    plan = re.search(r"^(?:export )?DF_AUTH=(chatgpt|commandcode|antigravity|claude)\s*$", path.read_text(), re.M)
     row = next(s for s in seats() if s["file"] == name)
     if row["harness"] == "command-code" and not (plan and plan[1] == "commandcode"):
         return [f"{name}: the command-code harness needs DF_AUTH=commandcode in {path}"]
@@ -130,6 +130,17 @@ def secrets(name):
         # The Antigravity CLI keeps its Google sign-in in the macOS keychain; there is no login file to check.
         found = [] if row["harness"] == "antigravity" and plan and plan[1] == "antigravity" else [
             f"{name}: the antigravity harness and DF_AUTH=antigravity go together"]
+        if path.stat().st_mode & 0o077:
+            found.append(f"{name}: {path} is readable by others; run: chmod 600 {path}")
+        return found
+    if plan and plan[1] == "claude":
+        # A claude-code seat on the owner's Claude plan: token from `claude setup-token` in secrets/claude/oauth.env.
+        found = [] if row["harness"] == "claude-code" else [f"{name}: DF_AUTH=claude needs the claude-code harness"]
+        tok = pathlib.Path(state) / "secrets" / "claude" / "oauth.env"
+        if not tok.is_file():
+            found.append(f"{name}: no Claude plan token at {tok}; the owner runs claude setup-token")
+        elif tok.stat().st_mode & 0o077:
+            found.append(f"{name}: {tok} is readable by others; run: chmod 600 {tok}")
         if path.stat().st_mode & 0o077:
             found.append(f"{name}: {path} is readable by others; run: chmod 600 {path}")
         return found

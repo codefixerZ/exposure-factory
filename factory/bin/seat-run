@@ -10,6 +10,8 @@
 #   DF_API_KEY=...
 # or, for a codex seat on a ChatGPT plan, the single line DF_AUTH=chatgpt. The owner signs in once with
 # factory/bin/chatgpt-login; every such seat uses that login ($DF_STATE/secrets/chatgpt), never the operator's ~/.codex.
+# or, for a claude-code seat on the owner's Claude plan, the single line DF_AUTH=claude (token from claude setup-token,
+# kept at $DF_STATE/secrets/claude/oauth.env).
 # or, for a command-code seat, the single line DF_AUTH=commandcode: the plan's own program with the owner's own login,
 # linked at $DF_STATE/secrets/commandcode/auth.json. Entry plans refuse any other program, so there is no key variant.
 # $DF_STATE/machine.env (optional) holds what differs per machine: DF_CLAUDE_BIN, DF_CODEX_BIN, DF_OPENCODE_BIN,
@@ -39,6 +41,13 @@ elif [ "$AUTH" = commandcode ] || [ "$H" = command-code ]; then
   LOGIN="$DF_STATE/secrets/commandcode/auth.json"
   [ -s "$LOGIN" ] || { echo "seat-run: $SEAT: no Command Code login linked at $LOGIN" >&2; exit 2; }
   BASE="Command Code plan"; KEY=unused
+elif [ "$AUTH" = claude ]; then
+  # A claude-code seat on the owner's Claude plan: a long-lived token the owner made with `claude setup-token` and
+  # saved at $DF_STATE/secrets/claude/oauth.env (CLAUDE_CODE_OAUTH_TOKEN=...). Never the operator's ~/.claude login.
+  [ "$H" = claude-code ] || { echo "seat-run: $SEAT: DF_AUTH=claude works only with the claude-code harness" >&2; exit 2; }
+  OAUTH_FILE="$DF_STATE/secrets/claude/oauth.env"
+  [ -s "$OAUTH_FILE" ] || { echo "seat-run: $SEAT: no Claude plan token at $OAUTH_FILE (owner runs claude setup-token)" >&2; exit 2; }
+  BASE="Claude plan (setup-token)"; KEY=unused
 elif [ "$AUTH" = antigravity ] || [ "$H" = antigravity ]; then
   [ "$AUTH" = antigravity ] && [ "$H" = antigravity ] || {
     echo "seat-run: $SEAT: the antigravity harness and DF_AUTH=antigravity go together" >&2; exit 2; }
@@ -66,11 +75,16 @@ printf '{"cliPluginsExtraDirs": ["%s/.docker/cli-plugins", "/Applications/Docker
 case "$H" in
   claude-code)
     export CLAUDE_CONFIG_DIR="$HOME_DIR/claude"; mkdir -p "$CLAUDE_CONFIG_DIR"
+    if [ "$AUTH" = claude ]; then
+      CLAUDE_CODE_OAUTH_TOKEN="$(sed -n 's/^CLAUDE_CODE_OAUTH_TOKEN=//p' "$OAUTH_FILE" | head -1)"; export CLAUDE_CODE_OAUTH_TOKEN
+      printf '{}\n' > "$CLAUDE_CONFIG_DIR/settings.json"; rm -f "$HOME_DIR/key"
+    else
     export ANTHROPIC_BASE_URL="$BASE"
     # The key goes through a helper file, so it is not in the seat's shell environment. The harness sends it both as
     # x-api-key and as a Bearer token. "user" settings below are this private folder's, never the operator's.
     printf '%s' "$KEY" > "$HOME_DIR/key"
     printf '{"apiKeyHelper": "cat %q"}\n' "$HOME_DIR/key" > "$CLAUDE_CONFIG_DIR/settings.json"
+    fi
     # One model for everything the harness does, also its small background calls.
     export ANTHROPIC_MODEL="$MODEL" ANTHROPIC_DEFAULT_OPUS_MODEL="$MODEL" ANTHROPIC_DEFAULT_SONNET_MODEL="$MODEL" \
            ANTHROPIC_DEFAULT_HAIKU_MODEL="$MODEL" ANTHROPIC_SMALL_FAST_MODEL="$MODEL"

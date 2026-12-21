@@ -1,6 +1,6 @@
-Harness: Antigravity CLI
-Model: gemini-4-neon
-Effort: low
+Harness: Codex
+Model: deepseek-v4.1-flash:free
+Effort: medium
 
 # Builder A
 
