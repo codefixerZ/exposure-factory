@@ -51,6 +51,7 @@ class ReleasesAdvisoriesTests(SpecTest):
             "ranges": [{"introduced": "1.0.0", "fixed": "1.2.0"}],
             "severity": 75, "likelihood": 120,
             "published_day": 3, "exploited_day": None,
+            "amended_day": None, "withdrawn_day": None,
         }})
 
     def test_s1_r56_ranges_count_bounds(self):

@@ -65,14 +65,19 @@ class ImportStage2SpecTest(S3Test):
         self.assertEqual(self.summary(), want_summary)
         for d in ("d1", "d2"):
             self.assertEqual(self.s.get(f"/deployments/{d}", token=sp.OPS).json(), want_deps[d])
-        self.assertEqual(self.s.get("/advisories/A1", token=sp.OPS).json(), want_advisory)
+        new_keys = ("amended_day", "withdrawn_day")
+        got_advisory = self.s.get("/advisories/A1", token=sp.OPS).json()["advisory"]
+        self.assertEqual({k: v for k, v in got_advisory.items() if k not in new_keys},
+                         {k: v for k, v in want_advisory["advisory"].items() if k not in new_keys})
+        self.assertEqual((got_advisory["amended_day"], got_advisory["withdrawn_day"]), (None, None))
         got = self.s.get("/exposures?limit=500", token=sp.OPS).json()
         self.assertEqual(got["has_more"], want_exposures["has_more"])
         self.assertEqual(len(got["exposures"]), len(want_exposures["exposures"]))
         self.assertGreaterEqual(len(got["exposures"]), 3)
         for g, w in zip(got["exposures"], want_exposures["exposures"]):
             self.assertIn("via", g)
-            self.assertEqual({k: v for k, v in g.items() if k != "via"}, w)
+            self.assertEqual({k: v for k, v in g.items() if k not in ("via", "accepted_until")}, w)
+            self.assertIsNone(g["accepted_until"])
             # releases of the document require nothing: every package is top-level, via is itself
             self.assertEqual(g["via"], [g["package"]])
         ecosystems = {(e["ecosystem"], e["package"]) for e in got["exposures"]}
