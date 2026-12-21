@@ -38,3 +38,4 @@ Routes: `POST /advisories/{id}/amendments` and `/withdrawal` (feed; Idempotency-
 - Flag order of 409s: withdrawn, already_exploited, before_publication; acceptance: stale_time, 404, not_exposed.
 - `known` at or above the highest accepted day reads the live store; `known` given without `as_of` is 422.
 - Import of a stage-1/2/3 document sets `known_floor` and the as_of floor to the highest day of the document (R44, decisions: "import sets import_floor"); a stage-4 export carries its own floors, baseline and journal unchanged.
+- Late scan bound (R22, V22.1): gap = highest accepted day - scan day; gap <= 14 is accepted, gap 15 is 409 stale_time (spec: "up to 14 lower").
