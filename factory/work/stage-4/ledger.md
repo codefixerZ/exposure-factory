@@ -6,14 +6,14 @@ Status: open | handed | done | reviewed | rejected | accepted
 
 | R | Section | Requirement | Item | Owner | Status | Evidence |
 |---|---|---|---|---|---|---|
-| R1 | Exposure — Stage 4: revisions, late scans and accepted risk | The requirements of stages 1 to 3 continue to apply, with the changes below. | 4-http | builder-b | handed |  |
-| R2 | Exposure — Stage 4: revisions, late scans and accepted risk | Numbered section references such as §3 and §9 refer to `stage-1.md`; named sections such as "Reading the past" refer to `stage-3.md`. | 4-http | builder-b | handed |  |
-| R3 | Exposure — Stage 4: revisions, late scans and accepted risk | This stage has six parts. | 4-http | builder-b | handed |  |
-| R4 | Exposure — Stage 4: revisions, late scans and accepted risk | And a team may fail to carry out an upgrade of a plan. | 4-http | builder-b | handed |  |
-| R5 | Amendments and withdrawals | Code block: POST /advisories/{advisory_id}/amendments feed ; {"day": 12, "ranges": [{"introduced": "1.0.0", "fixed": "1.3.0"}], "severity": 85} ; → 200 {"advisory": {...}} ; POST /advisories/{advisory_id}/withdrawal feed ; {"day": 14} ; → 200 {"advisory": {...}} | 4-http | builder-b | handed |  |
+| R1 | Exposure — Stage 4: revisions, late scans and accepted risk | The requirements of stages 1 to 3 continue to apply, with the changes below. | 4-http | builder-b | done | 594b03b11067acedb2a17ab166e5489683654461 |
+| R2 | Exposure — Stage 4: revisions, late scans and accepted risk | Numbered section references such as §3 and §9 refer to `stage-1.md`; named sections such as "Reading the past" refer to `stage-3.md`. | 4-http | builder-b | done | 594b03b11067acedb2a17ab166e5489683654461 |
+| R3 | Exposure — Stage 4: revisions, late scans and accepted risk | This stage has six parts. | 4-http | builder-b | done | 594b03b11067acedb2a17ab166e5489683654461 |
+| R4 | Exposure — Stage 4: revisions, late scans and accepted risk | And a team may fail to carry out an upgrade of a plan. | 4-http | builder-b | done | 594b03b11067acedb2a17ab166e5489683654461 |
+| R5 | Amendments and withdrawals | Code block: POST /advisories/{advisory_id}/amendments feed ; {"day": 12, "ranges": [{"introduced": "1.0.0", "fixed": "1.3.0"}], "severity": 85} ; → 200 {"advisory": {...}} ; POST /advisories/{advisory_id}/withdrawal feed ; {"day": 14} ; → 200 {"advisory": {...}} | 4-http | builder-b | done | 594b03b11067acedb2a17ab166e5489683654461 |
 | R6 | Amendments and withdrawals | An amendment carries `day` and at least one of `ranges` and `severity`, each as in §7. | 4-core | builder-a | handed |  |
 | R7 | Amendments and withdrawals | A withdrawal carries `day` only. | 4-core | builder-a | handed |  |
-| R8 | Amendments and withdrawals | Both take an `Idempotency-Key` as in §12. | 4-http | builder-b | handed |  |
+| R8 | Amendments and withdrawals | Both take an `Idempotency-Key` as in §12. | 4-http | builder-b | done | 594b03b11067acedb2a17ab166e5489683654461 |
 | R9 | Amendments and withdrawals | Amending, withdrawing or flagging (§7) a withdrawn advisory is `409 withdrawn`. | 4-core | builder-a | handed |  |
 | R10 | Amendments and withdrawals | The advisory record shows its current `ranges` and `severity`, and always carries `amended_day` (the day of its last amendment, or `null`) and `withdrawn_day` (or `null`). | 4-core | builder-a | handed |  |
 | R11 | Exploits found late | Code block: POST /advisories/{advisory_id}/exploited feed ; {"day": 30, "since": 24} ; → 200 {"advisory": {..., "exploited_day": 24}} | 4-core | builder-a | handed |  |
@@ -33,9 +33,9 @@ Status: open | handed | done | reviewed | rejected | accepted
 | R25 | Late scans | A scan with a lower `day` than another scan of the same deployment changes what that deployment runs only until the later scan. | 4-core | builder-a | handed |  |
 | R26 | Late scans | `last_scan_day` is the highest `day` among the deployment's scans. | 4-core | builder-a | handed |  |
 | R27 | Reading what was known | `GET /exposures` and `GET /summary` also accept `known` together with `as_of`: a day from `as_of` up to the highest accepted `day`. | 4-core | builder-a | handed |  |
-| R28 | Reading what was known | Anything else, or `known` without `as_of`, is `422 validation_failed`, checked after `as_of`. | 4-http | builder-b | handed |  |
+| R28 | Reading what was known | Anything else, or `known` without `as_of`, is `422 validation_failed`, checked after `as_of`. | 4-http | builder-b | done | 594b03b11067acedb2a17ab166e5489683654461 |
 | R29 | Reading what was known | With `known`, the response shows day `as_of` as the service knew it at the end of day `known`: as if the only requests made were those it accepted before it first accepted a request with a `day` greater than `known`. | 4-core | builder-a | handed |  |
-| R30 | Accepted risk | Code block: POST /acceptances team (own deployments), ops ; {"deployment_id": "d1", "advisory_id": "A1", "until": 40, "day": 12} ; → 201 {"acceptance": {"deployment_id": "d1", "advisory_id": "A1", "from": 12, "until": 40}} | 4-http | builder-b | handed |  |
+| R30 | Accepted risk | Code block: POST /acceptances team (own deployments), ops ; {"deployment_id": "d1", "advisory_id": "A1", "until": 40, "day": 12} ; → 201 {"acceptance": {"deployment_id": "d1", "advisory_id": "A1", "from": 12, "until": 40}} | 4-http | builder-b | done | 594b03b11067acedb2a17ab166e5489683654461 |
 | R31 | Accepted risk | `until` is a day, at least `day`. | 4-core | builder-a | handed |  |
 | R32 | Accepted risk | An unknown deployment, or another team's to a team, is `404 not_found`. | 4-core | builder-a | handed |  |
 | R33 | Accepted risk | An advisory to which the deployment has no open exposure, including an unknown one, is `409 not_exposed`. | 4-core | builder-a | handed |  |
