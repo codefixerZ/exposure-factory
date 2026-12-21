@@ -217,6 +217,17 @@ def validate_exploited_body(body: Any) -> dict:
     return {"day": validate_day(body["day"])}
 
 
+def validate_acceptance_body(body: Any) -> dict:
+    body = _need_fields(body, {"deployment_id", "advisory_id", "until", "day"})
+    day = validate_day(body["day"])
+    until = validate_day(body["until"])
+    if until < day:
+        raise _fail("until must be at least day")
+    return {"deployment_id": validate_id(body["deployment_id"]),
+            "advisory_id": validate_id(body["advisory_id"]),
+            "until": until, "day": day}
+
+
 def validate_scan_body(body: Any) -> dict:
     body = _need_fields(body, {"day", "packages"})
     day = validate_day(body["day"])
@@ -410,6 +421,7 @@ class Store:
         self.episodes: list[dict] = []
         self.open_episodes: dict[tuple[str, str], dict] = {}
         self.import_floor = 0
+        self.acceptances: dict[tuple[str, str], list[tuple[int, int]]] = {}
         self._generation = secrets.token_hex(16)
 
     def _load(self) -> bool:
@@ -739,6 +751,7 @@ class Store:
         self.episodes = state["episodes"]
         self.open_episodes = state["open_episodes"]
         self.import_floor = state["import_floor"]
+        self.acceptances = state.get("acceptances", {})
 
     def _rebuild_from_payload(self, payload: dict, has_history: bool = False) -> dict:
         required = {"fixture", "holdings", "tokens", "used_tokens", "releases",
@@ -1454,8 +1467,21 @@ class Store:
         with self._lock:
             return self.windowed(deployment_id, day) and not self.is_frozen(deployment_id, day)
 
+    def accepted_until(self, deployment_id: str, advisory_id: str, day: int) -> int | None:
+        with self._lock:
+            best = None
+            for start, until in self.acceptances.get((deployment_id, advisory_id), ()):
+                if start <= day <= until and (best is None or until > best):
+                    best = until
+            return best
+
+    def accepted_on(self, deployment_id: str, advisory_id: str, day: int) -> bool:
+        return self.accepted_until(deployment_id, advisory_id, day) is not None
+
     def exposure_weight(self, exposure_row: dict, day: int) -> int:
         with self._lock:
+            if self.accepted_on(exposure_row["deployment_id"], exposure_row["advisory_id"], day):
+                return 0
             deployment = self.deployments_data.get(exposure_row["deployment_id"])
             advisory = self._advisories.get(exposure_row["advisory_id"])
             if deployment is None or advisory is None:
@@ -1480,6 +1506,7 @@ class Store:
         day = self.highest_day if as_of is None else as_of
         advisory = self._advisories.get(row["advisory_id"])
         exploited_day = None if advisory is None else advisory.get("exploited_day")
+        accepted_until = self.accepted_until(row["deployment_id"], row["advisory_id"], day)
         return {
             "deployment_id": row["deployment_id"],
             "advisory_id": row["advisory_id"],
@@ -1490,7 +1517,8 @@ class Store:
             "opened_day": row["opened_day"],
             "fix_by": row["fix_by"],
             "exploited": exploited_day is not None and exploited_day <= day,
-            "overdue": day > row["fix_by"],
+            "overdue": day > row["fix_by"] and accepted_until is None,
+            "accepted_until": accepted_until,
         }
 
     def _exposures_as_of(self, day: int) -> list[tuple[tuple[str, str], dict, int]]:
@@ -1586,7 +1614,8 @@ class Store:
                 advisory = self._advisories[row["advisory_id"]]
                 exploited_day = advisory.get("exploited_day")
                 exploited = exploited_day is not None and exploited_day <= day
-                late = day > row["fix_by"]
+                accepted = self.accepted_on(key[0], key[1], day)
+                late = day > row["fix_by"] and not accepted
                 if late:
                     overdue += 1
                 if exploited:
@@ -1595,7 +1624,7 @@ class Store:
                     criticality = self.deployments_data[key[0]]["criticality"]
                 else:
                     criticality = self._at(self.dep_changes[key[0]], day)[1]
-                weight = criticality * advisory["severity"]
+                weight = 0 if accepted else criticality * advisory["severity"]
                 if exploited:
                     weight *= 10
                 if late:
@@ -1758,6 +1787,11 @@ class Store:
                              "day": data["day"]})
         self.highest_day = max(self.highest_day, data["day"])
 
+    def _m_accept(self, data: dict) -> None:
+        self.acceptances.setdefault((data["deployment_id"], data["advisory_id"]), []).append(
+            (data["from"], data["until"]))
+        self.highest_day = max(self.highest_day, data["day"])
+
     def _m_idem(self, data: dict) -> None:
         self.idem[(data["caller_key"], data["key"])] = {
             "path": data["record"]["path"],
@@ -1769,7 +1803,7 @@ class Store:
     _MUTATIONS = {
         "release": _m_release, "advisory": _m_advisory, "exploited": _m_exploited,
         "scan": _m_scan, "change": _m_change, "token": _m_token, "plan": _m_plan,
-        "yank": _m_yank, "freeze": _m_freeze, "idem": _m_idem,
+        "yank": _m_yank, "freeze": _m_freeze, "accept": _m_accept, "idem": _m_idem,
     }
 
     # -- common checks -----------------------------------------------------
@@ -1921,6 +1955,24 @@ class Store:
             return {"freeze": {"deployment_id": deployment_id, "from": data["from"],
                                "until": data["until"], "day": data["day"]}}
 
+    def create_acceptance(self, data: dict, caller: dict | None) -> dict:
+        with self._lock:
+            self._stale(data["day"])
+            deployment_id, advisory_id = data["deployment_id"], data["advisory_id"]
+            row = self.deployments_data.get(deployment_id)
+            if row is None:
+                raise ApiError(404, "not_found", "unknown deployment")
+            if caller is not None and caller.get("kind") == "team" \
+                    and caller.get("team_id") != row["team_id"]:
+                raise ApiError(404, "not_found", "unknown deployment")
+            if advisory_id not in self.exposures.get(deployment_id, {}):
+                raise ApiError(409, "not_exposed", "no open exposure to the advisory")
+            payload = {"deployment_id": deployment_id, "advisory_id": advisory_id,
+                       "from": data["day"], "until": data["until"], "day": data["day"]}
+            self._commit("accept", payload)
+            return {"acceptance": {"deployment_id": deployment_id, "advisory_id": advisory_id,
+                                   "from": data["day"], "until": data["until"]}}
+
     def create_plan(self, day: int, slots: int) -> dict:
         with self._lock:
             self._stale(day)
@@ -1982,4 +2034,5 @@ __all__ = [
     "validate_exploited_body", "validate_scan_body", "validate_change_body",
     "validate_token_body", "validate_plan_body", "validate_yank_body",
     "validate_freeze_body", "validate_requires", "STAGE2_FORMAT",
+    "validate_acceptance_body",
 ]
