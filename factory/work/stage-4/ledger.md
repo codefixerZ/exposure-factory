@@ -43,14 +43,14 @@ Status: open | handed | done | reviewed | rejected | accepted
 | R35 | Accepted risk | An exposure is **accepted** on a day when an acceptance of its deployment and advisory has `from` at most that day and `until` at least that day. | 4-core | builder-a | done | 9737f0099e0c0529e2b93925cdd78f7aec9d072d |
 | R36 | Accepted risk | Every exposure record carries `accepted_until`: the highest `until` among the acceptances covering the day read, or `null`. | 4-core | builder-a | done | 9737f0099e0c0529e2b93925cdd78f7aec9d072d |
 | R37 | Accepted risk | On a day it is accepted, an exposure is not `overdue` and its weight (§11) is 0. | 4-core | builder-a | done | 9737f0099e0c0529e2b93925cdd78f7aec9d072d |
-| R38 | Accepted risk | Rule 4 does not count an exposure accepted on the plan's day. | 4-planner | optimiser | handed |  |
+| R38 | Accepted risk | Rule 4 does not count an exposure accepted on the plan's day. | 4-planner | optimiser | done | e5cb50151aeb8e433fc30b7a47f9b4bc77639d98 |
 | R39 | Upgrades that fail | A team may fail to carry out an upgrade of a plan. | 4-core | builder-a | done | 9737f0099e0c0529e2b93925cdd78f7aec9d072d |
 | R40 | Upgrades that fail | The deployment then runs what it ran before, and the scanner reports a change only when there is one (§8). | 4-core | builder-a | done | 9737f0099e0c0529e2b93925cdd78f7aec9d072d |
 | R41 | Upgrades | `POST /_test/import` also accepts a document exported by the stage-3 service. | 4-core | builder-a | done | 9737f0099e0c0529e2b93925cdd78f7aec9d072d |
 | R42 | Upgrades | Its advisories were never amended or withdrawn, there are no acceptances, and the quarter continues from where the export left it. | 4-core | builder-a | done | 9737f0099e0c0529e2b93925cdd78f7aec9d072d |
 | R43 | Upgrades | A response completed before the export is repeated exactly as it was. | 4-core | builder-a | done | 9737f0099e0c0529e2b93925cdd78f7aec9d072d |
 | R44 | Upgrades | After such an import, a scan dated before the highest `day` the document records is `409 stale_time`, and `known` must also be at least that day; earlier is `422 validation_failed`. | 4-core | builder-a | done | 9737f0099e0c0529e2b93925cdd78f7aec9d072d |
-| R45 | A starting policy | The policy of stage 3 applies, with every open exposure accepted on the plan's day left off the list. | 4-planner | optimiser | handed |  |
+| R45 | A starting policy | The policy of stage 3 applies, with every open exposure accepted on the plan's day left off the list. | 4-planner | optimiser | done | e5cb50151aeb8e433fc30b7a47f9b4bc77639d98 |
 | R46 | Amendments and withdrawals | From then on, the advisory has the new values. | 4-core | builder-a | done | 9737f0099e0c0529e2b93925cdd78f7aec9d072d |
 | R47 | Amendments and withdrawals | From then on, the advisory exposes nothing. | 4-core | builder-a | done | 9737f0099e0c0529e2b93925cdd78f7aec9d072d |
 | R48 | Exposures over time | A deployment runs, at a moment, what its last scan up to that moment reported. | 4-core | builder-a | done | 9737f0099e0c0529e2b93925cdd78f7aec9d072d |
