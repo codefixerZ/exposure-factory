@@ -14,10 +14,10 @@ Status: open | handed | done | reviewed | rejected | accepted
 | R6 | Requirements | Ranges are as in §3, in the ecosystem's order ("Versions"). | 3-core | builder-a | handed |  |
 | R7 | Requirements | A requirement names a package other than the release's own, at most once per release. | 3-core | builder-a | handed |  |
 | R8 | Requirements | The release record always shows `requires`, `[]` when there is none. | 3-core | builder-a | handed |  |
-| R9 | Requirements | The requirement **holds** when the deployment runs the required package at a version inside the requirement's range. | 3-graph | builder-b | handed |  |
-| R10 | Top-level packages | Every exposure gains `via`: the top-level packages from which the exposure's package can be reached by following requirements between packages the deployment runs, including the package itself when it is top-level. | 3-graph | builder-b | handed |  |
-| R11 | Top-level packages | Each is named by its package name, in package order, without repeats; the list is empty when no top-level package reaches it. | 3-graph | builder-b | handed |  |
-| R12 | Top-level packages | Code block: {"deployment_id": "d1", "advisory_id": "A1", "ecosystem": "wren", "package": "libz", ; "version": "1.4.0", "via": ["api", "worker"], ...} | 3-graph | builder-b | handed |  |
+| R9 | Requirements | The requirement **holds** when the deployment runs the required package at a version inside the requirement's range. | 3-graph | builder-b | done | eb6bd5a6099d201502b46bc2dcc4420f1024610f; 17 unit pass |
+| R10 | Top-level packages | Every exposure gains `via`: the top-level packages from which the exposure's package can be reached by following requirements between packages the deployment runs, including the package itself when it is top-level. | 3-graph | builder-b | done | eb6bd5a6099d201502b46bc2dcc4420f1024610f; 17 unit pass |
+| R11 | Top-level packages | Each is named by its package name, in package order, without repeats; the list is empty when no top-level package reaches it. | 3-graph | builder-b | done | eb6bd5a6099d201502b46bc2dcc4420f1024610f; 17 unit pass |
+| R12 | Top-level packages | Code block: {"deployment_id": "d1", "advisory_id": "A1", "ecosystem": "wren", "package": "libz", ; "version": "1.4.0", "via": ["api", "worker"], ...} | 3-graph | builder-b | done | eb6bd5a6099d201502b46bc2dcc4420f1024610f; 17 unit pass |
 | R13 | Plans | Rule 3 of §1 gains a third sentence, and rule 4 is replaced: | 3-planner | optimiser | handed |  |
 | R14 | Plans | 3. … After a deployment's upgrades in a plan are carried out together, every requirement of an upgraded package holds, and so does every requirement on an upgraded package. | 3-planner | optimiser | handed |  |
 | R15 | Plans | 4. A plan's upgrades take fewer than `slots` slots only when no set of upgrades of one deployment, which rule 3 allows to be added to the plan together, would close an open exposure. | 3-planner | optimiser | handed |  |
@@ -43,7 +43,7 @@ Status: open | handed | done | reviewed | rejected | accepted
 | R35 | A starting policy | When a walk adds nothing, take the first exposure on the list that a set of upgrades of its deployment, which rule 3 allows to be added to the plan together, would close; add such a set with the fewest upgrades and walk again. | 3-planner | optimiser | handed |  |
 | R36 | Requirements | The package it names need not have a release yet. | 3-core | builder-a | handed |  |
 | R37 | Requirements | A package **requires** another on a deployment when the release of the version the deployment runs lists it. | 3-core | builder-a | handed |  |
-| R38 | Top-level packages | A package a deployment runs is **top-level** when no other package the deployment runs requires it. | 3-graph | builder-b | handed |  |
+| R38 | Top-level packages | A package a deployment runs is **top-level** when no other package the deployment runs requires it. | 3-graph | builder-b | done | eb6bd5a6099d201502b46bc2dcc4420f1024610f; 17 unit pass |
 | R39 | Plans | A deployment's upgrades on one day are carried out at the same time. | 3-planner | optimiser | handed |  |
 | R40 | A starting policy | An exposure that no such version closes is passed over. | 3-planner | optimiser | handed |  |
 | R41 | A starting policy | When a walk adds an upgrade, walk the list again. | 3-planner | optimiser | handed |  |
