@@ -34,6 +34,7 @@ class AcceptanceSpecTest(S4Test):
             self.err(self.s.post("/acceptances", body, token=token), 403, "forbidden")
         for token in (None, "unknown-token"):
             self.err(self.s.post("/acceptances", body, token=token), 401, "unauthenticated")
+        self.assertEqual(self.expo()[("d1", "A1")]["accepted_until"], 10)
 
     def test_s4_r31_until_is_a_day_at_least_the_day_of_the_request(self):
         """until equal to day is fine; below it, negative, or not an integer is `422 validation_failed`."""
@@ -76,6 +77,7 @@ class AcceptanceSpecTest(S4Test):
                              token=sp.TEAM2), 404, "not_found")
         self.err(self.s.post("/acceptances", {"deployment_id": "d1", "advisory_id": "NOPE", "until": 9, "day": 6},
                              token=sp.TEAM1), 409, "not_exposed")
+        self.assertEqual(self.expo()[("d1", "A1")]["accepted_until"], None)
 
     def test_s4_r33_no_open_exposure_is_409_not_exposed(self):
         """Unknown advisory, a fixed version, no scan, and a withdrawn advisory are all `not_exposed`."""
@@ -107,6 +109,7 @@ class AcceptanceSpecTest(S4Test):
                              token=sp.OPS), 422, "validation_failed")
         self.err(self.s.post("/acceptances", {"deployment_id": "d1", "advisory_id": "A1", "until": 20, "day": 9},
                              token=sp.OPS), 409, "stale_time")
+        self.assertEqual(self.expo()[("d1", "A1")]["accepted_until"], None)
 
     def test_s4_r34_an_acceptance_needs_an_idempotency_key_and_repeats_exactly(self):
         """No key is 422; same key and body is the first answer, even for a refusal; other body: key reuse."""

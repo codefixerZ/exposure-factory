@@ -11,15 +11,15 @@ Format: `V<k>.<i> | op | number | unit | what it applies to`. `-` in the op colu
 | V3.1 | - | - | - | count of parts in prose, not a rule |
 | V5.1 | - | - | - | example amendment `day` |
 | V5.2 | - | - | - | example amendment `severity` |
-| V5.3 | = | 200 | status | amendment success status |
+| V5.3 | - | 200 | status | amendment success status |
 | V5.4 | - | - | - | example withdrawal `day` |
-| V5.5 | = | 200 | status | withdrawal success status |
+| V5.5 | - | 200 | status | withdrawal success status |
 | V6.1 | - | - | - | cross-reference to section 7 (ranges / severity validation) |
 | V8.1 | - | - | - | cross-reference to section 12 (Idempotency-Key) |
 | V9.1 | - | - | - | cross-reference to section 7 (flagging) |
 | V11.1 | - | - | - | example flag `day` |
 | V11.2 | - | - | - | example `since` |
-| V11.3 | = | 200 | status | flag success status |
+| V11.3 | - | 200 | status | flag success status |
 | V11.4 | - | - | - | example `exploited_day` equal to `since` |
 | V12.1 | >= | 0 | day | `since` lower bound inclusive; upper bound is the flag's own `day`, inclusive (since == day is valid) |
 | V15.1 | - | - | - | cross-reference to section 7 |
@@ -34,7 +34,7 @@ Format: `V<k>.<i> | op | number | unit | what it applies to`. `-` in the op colu
 | V24.1 | - | - | - | cross-reference to section 3 |
 | V30.1 | - | - | - | example acceptance `until` |
 | V30.2 | - | - | - | example acceptance `day` |
-| V30.3 | = | 201 | status | acceptance success status |
+| V30.3 | - | 201 | status | acceptance success status |
 | V30.4 | - | - | - | example `from` equals the request `day` |
 | V30.5 | - | - | - | example `until` |
 | V34.1 | - | - | - | cross-reference to section 12 |

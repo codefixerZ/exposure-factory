@@ -29,6 +29,7 @@ class KnownSpecTest(S4Test):
                 self.read(path, as_of=6, known=known)
         self.read("/summary", as_of=10, known=10)
         self.read("/summary", as_of=0, known=0)
+        self.assertEqual(self.summ(as_of=6, known=7)["open_exposures"], 0)
 
     def test_s4_r28_known_outside_the_range_or_malformed_is_422_on_both_reads(self):
         """Below as_of, above the highest day, negative, not an integer, or without as_of."""
@@ -47,6 +48,7 @@ class KnownSpecTest(S4Test):
         for path in ("/exposures", "/summary"):
             for query in ("as_of=11&known=10", "as_of=-1&known=10", "as_of=x&known=10", "as_of=&known=10"):
                 self.bad_read(path, query)
+        self.assertEqual(self.summ(as_of=10, known=10)["day"], 10)
 
     def test_s4_r28_known_is_checked_against_the_highest_day_at_the_time_of_the_read(self):
         """11 is refused until a request of day 11 is accepted."""
