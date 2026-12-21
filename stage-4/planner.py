@@ -1,11 +1,11 @@
-"""Patch planner for the stage-3 Exposure service.
+"""Patch planner for the stage-4 Exposure service.
 
 The planner is a read-only function over the Store helpers described in
 ``factory/work/stage-2/decisions.md`` and ``factory/work/stage-3/decisions.md``.
 ``EXPOSURE_PLANNER`` selects the policy: ``reference`` is the starting policy of
 stage-1 section 14 with the stage-3 change (rule 3 with requirements, sets of
 upgrades of one deployment), and ``improved`` is the candidate policy measured
-under ``factory/work/stage-3/win-rule.md``.
+under ``factory/work/stage-4/win-rule.md``.
 """
 from __future__ import annotations
 
@@ -457,7 +457,7 @@ class _Exposure:
 
 
 def _exposures(ctx: _Ctx) -> list[_Exposure]:
-    """Open exposures on eligible deployments that some released newer version closes."""
+    """Open, not accepted exposures on eligible deployments that some released newer version closes."""
     found = []
     closer_cache: dict[tuple, list[str]] = {}
     for row in ctx.store.open_exposure_rows() or []:
@@ -465,6 +465,8 @@ def _exposures(ctx: _Ctx) -> list[_Exposure]:
         package = row.get("package")
         advisory_id = row.get("advisory_id")
         if package is None or dep not in ctx.deployments or not ctx.eligible(dep):
+            continue
+        if ctx.store.accepted_on(dep, advisory_id, ctx.day):
             continue
         key = (row.get("ecosystem", "plain"), package)
         running = ctx.running(dep).get(key)

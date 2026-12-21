@@ -1,4 +1,4 @@
-"""Unit tests for the stage-3 planner (R14, R15, R34-R52, R58, R64, R84, R85)."""
+"""Unit tests for the stage-4 planner (R14, R15, R34-R52, R58, R64, R84, R85, R38, R45)."""
 from __future__ import annotations
 
 import importlib.util
@@ -19,7 +19,9 @@ class FakeStore:
     """Read-only Store matching the stage-2 planner helpers in decisions.md."""
 
     def __init__(self, deployments=None, advisories=None, releases=None,
-                 yanked=None, freezes=None, exposures=None, running=None, requires=None):
+                 yanked=None, freezes=None, exposures=None, running=None, requires=None,
+                 accepted=None):
+        self._accepted = accepted or []
         self._requires = requires or {}
         self.deployments = deployments or {}
         self.advisories = advisories or {}
@@ -28,6 +30,10 @@ class FakeStore:
         self._freezes = freezes or {}
         self._exposures = exposures or []
         self._running = running or {}
+
+    def accepted_on(self, deployment_id, advisory_id, day):
+        return any(d == deployment_id and a == advisory_id and start <= day <= until
+                   for d, a, start, until in self._accepted)
 
     def requires_of(self, ecosystem, package, version):
         return list(self._requires.get((ecosystem, package, version), []))
@@ -494,3 +500,46 @@ def test_unsatisfiable_requirement_leaves_exposure_open():
         assert all(u["package"] != "libz" for u in planner.build_plan(store, 0, 5, policy=policy))
     assert planner._valid_plan(store, 0, 5, [])
     assert planner.build_plan(store, 0, 5, policy="reference") == []
+
+
+def accepted_store(accepted):
+    """Two deployments exposed to A1 on libz (closed by 1.2.0); d2's libz also has a spare upgrade."""
+    store = requirement_store(deployments=("d1", "d2"))
+    store._accepted = accepted
+    store._requires = {}
+    return store
+
+
+@pytest.mark.parametrize("policy", planner.POLICIES)
+def test_accepted_exposure_gets_no_slot_r45(policy):
+    """R45: d1's exposure is accepted on day 0, so the only slot goes to d2's."""
+    store = accepted_store([("d1", "A1", 0, 10)])
+    plan = planner.build_plan(store, 0, 1, policy=policy)
+    assert [(u["deployment_id"], u["package"]) for u in plan] == [("d2", "libz")]
+
+
+@pytest.mark.parametrize("policy", planner.POLICIES)
+def test_acceptance_outside_the_day_is_ignored_r35(policy):
+    """R45: an acceptance that has not started, or has ended, on the plan's day leaves the exposure listed."""
+    for window in ((1, 10), (-5, -1)):
+        store = accepted_store([("d1", "A1", *window)])
+        plan = planner.build_plan(store, 0, 2, policy=policy)
+        assert {u["deployment_id"] for u in plan} == {"d1", "d2"}
+
+
+@pytest.mark.parametrize("policy", planner.POLICIES)
+def test_accepted_exposure_does_not_bind_rule_4_r38(policy):
+    """R38: with every exposure accepted a slot may stay unused, and the guard agrees."""
+    store = accepted_store([("d1", "A1", 0, 0), ("d2", "A1", 0, 0)])
+    assert planner.build_plan(store, 0, 3, policy=policy) == []
+    assert planner._valid_plan(store, 0, 3, [])
+    store._accepted = [("d1", "A1", 0, 0)]
+    assert not planner._valid_plan(store, 0, 3, [])
+
+
+def test_guard_accepts_an_incidental_close_of_an_accepted_exposure_r38():
+    """R38: an upgrade chosen for another exposure may close an accepted one without harm."""
+    store = accepted_store([("d1", "A1", 0, 0)])
+    both = [{"deployment_id": dep, "ecosystem": "plain", "package": "libz", "version": "1.2.0"}
+            for dep in ("d1", "d2")]
+    assert planner._valid_plan(store, 0, 2, both)
