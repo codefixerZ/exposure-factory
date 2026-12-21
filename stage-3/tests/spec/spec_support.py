@@ -15,6 +15,7 @@ import os
 import socket
 import subprocess
 import sys
+import threading
 import time
 import unittest
 import uuid
@@ -165,14 +166,35 @@ class Service:
             hdrs["Content-Type"] = "application/json"
         if headers:
             hdrs.update(headers)
-        conn = http.client.HTTPConnection(self.host, self.port, timeout=timeout)
-        try:
-            conn.request(method, path, body=data, headers=hdrs)
-            resp = conn.getresponse()
-            payload = resp.read()
-            return Response(resp.status, payload, dict(resp.getheaders()))
-        finally:
-            conn.close()
+        local = self.__dict__.setdefault("_local", threading.local())
+        for attempt in (0, 1):
+            conn = getattr(local, "conn", None)
+            fresh = conn is None
+            if fresh:
+                conn = http.client.HTTPConnection(self.host, self.port, timeout=timeout)
+                local.conn = conn
+            else:
+                conn.timeout = timeout
+                if conn.sock is not None:
+                    conn.sock.settimeout(timeout)
+            try:
+                conn.request(method, path, body=data, headers=hdrs)
+                resp = conn.getresponse()
+                payload = resp.read()
+                if resp.will_close:
+                    conn.close()
+                    local.conn = None
+                return Response(resp.status, payload, dict(resp.getheaders()))
+            except (BrokenPipeError, ConnectionResetError, http.client.RemoteDisconnected,
+                    http.client.CannotSendRequest):
+                conn.close()
+                local.conn = None
+                if fresh or attempt:
+                    raise
+            except BaseException:
+                conn.close()
+                local.conn = None
+                raise
 
     def get(self, path: str, token: str | None = None, timeout: float | None = None) -> Response:
         return self.request("GET", path, token=token, timeout=timeout)

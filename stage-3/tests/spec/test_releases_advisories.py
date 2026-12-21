@@ -7,7 +7,8 @@ class ReleasesAdvisoriesTests(SpecTest):
                         token=FEED)
         self.assertEqual(r.status, 201)
         self.assertEqual(r.json(),
-                         {"release": {"ecosystem": "plain", "package": "libz", "version": "1.2.0", "day": 0}})
+                         {"release": {"ecosystem": "plain", "package": "libz", "version": "1.2.0", "day": 0,
+                                     "requires": []}})
 
     def test_s1_r54_already_released(self):
         self.release("libz", "1.2.0", day=0)

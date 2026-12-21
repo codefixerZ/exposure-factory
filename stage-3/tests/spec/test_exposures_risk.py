@@ -18,7 +18,7 @@ class ExposuresRiskTests(SpecTest):
         self.assertEqual(resp.status, 200)
         self.assertEqual(resp.json(), {"exposures": [{
             "deployment_id": "d1", "advisory_id": "A1", "ecosystem": "plain", "package": "libz",
-            "version": "1.0.0", "opened_day": 4, "fix_by": 34,
+            "version": "1.0.0", "via": ["libz"], "opened_day": 4, "fix_by": 34,
             "exploited": False, "overdue": False,
         }], "has_more": False})
         # closes on the day it stops holding
