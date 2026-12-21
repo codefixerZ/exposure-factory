@@ -1,0 +1,13 @@
+diff --git a/stage-2/core.py b/stage-2/core.py
+index 7aa907c..f607e7a 100644
+--- a/stage-2/core.py
++++ b/stage-2/core.py
+@@ -1174,7 +1174,7 @@ class Store:
+         with self._lock:
+             for freeze in self.freezes:
+                 if freeze["deployment_id"] == deployment_id \
+-                        and freeze["from"] <= day <= freeze["until"]:
++                        and freeze["from"] <= day < freeze["until"]:
+                     return True
+             return False
+ 
