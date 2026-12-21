@@ -1,6 +1,8 @@
 """Spec-derived Stage 2 tests: Shared-slot plans, yanks, freezes, and policy (R47-R64, R84-R85, R89)."""
 from __future__ import annotations
 
+import random
+
 import spec_support as sp
 
 
@@ -323,3 +325,106 @@ class PlansYanksFreezesSpecTest(sp.SpecTest):
                 sorted((u["deployment_id"], u["ecosystem"], u["package"], u["version"]) for u in ups),
                 [("d2", "heron", "libz", "2.0"), ("d3", "heron", "libz", "2.0")],
             )
+
+    def test_s2_r49_r50_r51_r58_r64_randomized_slots_rules(self):
+        """Over 250 generated worlds every plan obeys rules 3 and 4 counted in slots (own oracle)."""
+        rng = random.Random(20260807)
+        deps = ["d1", "d2", "d3", "d4"]
+        pkgs = [("heron", "libz"), ("crane", "libz"), ("plain", "libz"), ("heron", "libq")]
+        base = [(1, 0), (1, 1), (2, 0), (3, 0)]
+
+        def text(eco, v):
+            return f"{v[0]}.{v[1]}.0" if eco == "plain" else f"{v[0]}.{v[1]}"
+
+        def inside(v, ranges):
+            for lo, hi in ranges:
+                if (lo is None or v >= lo) and (hi is None or v < hi):
+                    return True
+            return False
+
+        for case in range(250):
+            windows = {d: sorted(rng.sample(range(7), rng.randint(1, 7))) for d in deps}
+            self.assertEqual(self.s.reset({
+                "teams": [{"team_id": "t1", "token": sp.TEAM1}],
+                "deployments": [{"deployment_id": d, "team_id": "t1", "criticality": rng.randint(1, 5),
+                                 "windows": windows[d]} for d in deps],
+                "feed_token": sp.FEED, "scanner_token": sp.SCANNER, "ops_token": sp.OPS,
+            }).status, 204)
+            released = {}
+            yanked = set()
+            for eco, name in pkgs:
+                vs = sorted(rng.sample(base, rng.randint(1, 4)))
+                released[(eco, name)] = vs
+                for v in vs:
+                    self.release(name, text(eco, v), day=0, ecosystem=eco)
+                for v in vs:
+                    if rng.random() < 0.2:
+                        self.yank(name, text(eco, v), day=0, ecosystem=eco)
+                        yanked.add((eco, name, v))
+            advs = []
+            for i, (eco, name) in enumerate(pkgs):
+                if rng.random() < 0.9:
+                    vs = released[(eco, name)]
+                    lo = rng.choice([None] + vs)
+                    hi = rng.choice([None] + vs + [(9, 0)])
+                    if lo is not None and hi is not None and not lo < hi:
+                        lo, hi = None, hi
+                    rngs = [(lo, hi)]
+                    body = [{"introduced": None if lo is None else text(eco, lo),
+                             "fixed": None if hi is None else text(eco, hi)}]
+                    self.advisory(f"A{i}", name, body, severity=rng.randint(0, 100), day=0, ecosystem=eco)
+                    advs.append((eco, name, rngs))
+            running = {}
+            for d in deps:
+                entries = []
+                for eco, name in pkgs:
+                    if rng.random() < 0.7:
+                        v = rng.choice(released[(eco, name)])
+                        running[(d, eco, name)] = v
+                        entries.append({"ecosystem": eco, "package": name, "version": text(eco, v)})
+                self.scan(d, entries, day=0)
+            frozen = {}
+            for d in deps:
+                if rng.random() < 0.3:
+                    a = rng.randint(0, 8)
+                    b = a + rng.randint(0, 3)
+                    self.freeze(d, from_day=a, until_day=b, day=0)
+                    frozen[d] = (a, b)
+            day = rng.randint(0, 8)
+            slots = rng.choice([0, 1, 2, 3, 4, 8])
+            ups = self.plan(day=day, slots=slots).json()["plan"]["upgrades"]
+
+            def usable(d):
+                if day % 7 not in windows[d]:
+                    return False
+                return not (d in frozen and frozen[d][0] <= day <= frozen[d][1])
+
+            def parse(eco, t):
+                a, b = t.split(".")[:2]
+                return (int(a), int(b))
+
+            keys = [(u["deployment_id"], u["ecosystem"], u["package"]) for u in ups]
+            self.assertEqual(len(keys), len(set(keys)), f"case {case}")
+            for u in ups:
+                d, eco, name = u["deployment_id"], u["ecosystem"], u["package"]
+                v = parse(eco, u["version"])
+                self.assertTrue(usable(d), f"case {case}: {d} not usable on day {day}")
+                self.assertIn((d, eco, name), running, f"case {case}")
+                self.assertGreater(v, running[(d, eco, name)], f"case {case}")
+                self.assertIn(v, released[(eco, name)], f"case {case}")
+                self.assertNotIn((eco, name, v), yanked, f"case {case}: yanked")
+                self.assertEqual(u["version"], text(eco, v), f"case {case}: spelling")
+            taken = sum(1 for u in ups if u["ecosystem"] == "plain") + len(
+                {(u["ecosystem"], u["package"], u["version"]) for u in ups if u["ecosystem"] != "plain"})
+            self.assertLessEqual(taken, slots, f"case {case}: {ups}")
+            if taken < slots:
+                for (d, eco, name), run_v in running.items():
+                    if (d, eco, name) in set(keys) or not usable(d):
+                        continue
+                    for a_eco, a_name, a_rngs in advs:
+                        if (a_eco, a_name) != (eco, name) or not inside(run_v, a_rngs):
+                            continue
+                        for v in released[(eco, name)]:
+                            self.assertFalse(
+                                v > run_v and (eco, name, v) not in yanked and not inside(v, a_rngs),
+                                f"case {case}: rule 4 broken, {d} {eco} {name} could go {v}; plan {ups}")

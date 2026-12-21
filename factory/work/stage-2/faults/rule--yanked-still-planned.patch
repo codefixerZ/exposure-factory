@@ -1,0 +1,13 @@
+diff --git a/stage-2/core.py b/stage-2/core.py
+index 7aa907c..80b20a1 100644
+--- a/stage-2/core.py
++++ b/stage-2/core.py
+@@ -1142,7 +1142,7 @@ class Store:
+         with self._lock:
+             table = self.releases.get((ecosystem, package), {})
+             yanked = self.yanks.get((ecosystem, package), {})
+-            legal = [text for canonical, text in table.items() if canonical not in yanked]
++            legal = [text for canonical, text in table.items()]
+             return versions.sort_versions(ecosystem, legal)
+ 
+     def is_yanked(self, ecosystem: str, package: str, version: str) -> bool:
