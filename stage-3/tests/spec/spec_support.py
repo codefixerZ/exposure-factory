@@ -181,7 +181,7 @@ class Service:
                 conn.request(method, path, body=data, headers=hdrs)
                 resp = conn.getresponse()
                 payload = resp.read()
-                if resp.will_close:
+                if resp.will_close or (data is not None and resp.status >= 400):
                     conn.close()
                     local.conn = None
                 return Response(resp.status, payload, dict(resp.getheaders()))
