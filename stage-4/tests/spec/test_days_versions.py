@@ -36,11 +36,7 @@ class DaysVersionsTests(SpecTest):
         self.err(self.s.post("/releases", {"package": "libz", "version": "1.1.0", "day": 2},
                              token=FEED), 409, "stale_time")
         self.assertEqual(self.summary()["day"], 3)
-        self.err(self.s.post("/deployments/d1/scans",
-                             {"day": 2, "packages": [{"package": "libz", "version": "1.0.0"}]},
-                             token=SCANNER), 409, "stale_time")
-        self.assertEqual(self.deployment("d1")["last_scan_day"], None)
-        self.assertEqual(self.deployment("d1")["packages"], [])
+        # (stage 4: a scan may be up to 14 days late; the late-scan rules are tested in test_s4_late)
         # same day is accepted
         self.release("libz", "1.1.0", day=3)
         self.assertEqual(self.summary()["day"], 3)

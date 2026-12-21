@@ -300,10 +300,10 @@ class ContractAuthTests(SpecTest):
         # repeated key before stale_time: different body -> reuse, not stale
         self.err(self.s.post("/releases", {"package": "libz", "version": "1.1.0", "day": 0},
                              token=FEED, key=key), 409, "idempotency_key_reuse")
-        # stale_time before state: unknown package/version at stale day
+        # stage 4: a scan 5 days late is not stale; the state error answers
         self.err(self.s.post("/deployments/d1/scans",
                              {"day": 0, "packages": [{"package": "never", "version": "1.0.0"}]},
-                             token=SCANNER), 409, "stale_time")
+                             token=SCANNER), 409, "unknown_release")
         self.err(self.s.post("/tokens", {"team_id": "ghost", "token": "new-x", "day": 0},
                              token=OPS), 409, "stale_time")
         # state after stale: unknown team on a fresh day is 404
