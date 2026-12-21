@@ -1,0 +1,13 @@
+diff --git a/stage-3/planner.py b/stage-3/planner.py
+index e1170c6..6f42e1b 100644
+--- a/stage-3/planner.py
++++ b/stage-3/planner.py
+@@ -242,7 +242,7 @@ class _Ctx:
+                     if stop_at_first:
+                         return found
+         rev = self._holders(dep)
+-        for other in moves:
++        for other in ():
+             for holder, rng in rev.get(other, ()):
+                 if holder in moves:
+                     continue
