@@ -40,3 +40,9 @@ A "running" map is `dict[(ecosystem, package) -> version text]` for one deployme
 - "A deployment's upgrades on one day are carried out at the same time" (R39): rule 3 is evaluated on the set of all upgrades of one deployment in the plan together.
 - A requirement's range uses the spec's range semantics (introduced inclusive, fixed exclusive, missing introduced = from the oldest, per §3) in the ecosystem's order.
 - 3-http: `/summary` and `/deployments/{id}` keep ignoring unknown query parameters as in stage 2 (only `as_of` is parsed; duplicate or bad `as_of` is 422); `/exposures` still rejects unknown ones (stage-2 §9, conservative).
+
+## Builder A (3-core) assumptions
+- History for `as_of` is kept per deployment (criticality/windows changes, scans with packages) and per exposure episode (opened day, version changes, closed day), updated in the same `_m_*` mutations the WAL replays; it is carried in the stage-3 export (`exposure-stage3-export-v1`, keys `history` and `import_floor`). Days are monotone (§3 `stale_time`), so the state at the end of day D is the last entry with day <= D (stage-1 §3, spec "Reading the past").
+- Stage-2 and stage-1 exports import as a baseline at their highest day (`import_floor` = `highest_day` of the document); `as_of` below it is `422 validation_failed` (spec "Upgrades").
+- `as_of` above the highest accepted day (or non-int) is `422 validation_failed`; in `list_exposures` it is checked after `limit`/`after` and before the unknown-`deployment_id` 404; in `get_deployment` the 404 for an unknown or foreign deployment comes first (stage-1 §1: ids in the path before the rest).
+- `requires` is validated like an advisory range per element (both `introduced` and `fixed` keys present, `null` allowed) and shown as given; the release in `POST /releases` echoes `requires` (`[]` when absent).

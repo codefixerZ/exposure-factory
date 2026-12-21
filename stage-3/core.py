@@ -1,11 +1,12 @@
-"""Domain store for the stage-2 Exposure service.
+"""Domain store for the stage-3 Exposure service.
 
-Extends the stage-1 store with ecosystems, per-ecosystem version order,
-yanks, freezes, the stage-2 export format and stage-1 import compatibility.
+Extends the stage-2 store with release requirements, ``via`` on exposures,
+reading the past (``as_of``) and import of stage-2 exports.
 Only the Python 3.12 standard library is used.
 """
 from __future__ import annotations
 
+import bisect
 import hashlib
 import hmac
 import json
@@ -16,12 +17,14 @@ import threading
 from typing import Any
 
 try:  # imported as a package or as top-level modules
-    from . import versions
+    from . import graph, versions
 except ImportError:  # pragma: no cover - container runs modules as top level
+    import graph
     import versions
 
 ApiError = versions.ApiError
-FORMAT = "exposure-stage2-export-v1"
+FORMAT = "exposure-stage3-export-v1"
+STAGE2_FORMAT = "exposure-stage2-export-v1"
 STAGE1_FORMAT = "exposure-stage1-export-v1"
 ECOSYSTEMS = versions.ECOSYSTEMS
 
@@ -163,13 +166,32 @@ def validate_reset_body(body: Any) -> dict:
             "ops_token": body["ops_token"]}
 
 
+def validate_requires(ecosystem: str, package: str, value: Any) -> list[dict]:
+    if not isinstance(value, list) or len(value) > 10:
+        raise _fail("invalid requires")
+    seen: set[str] = set()
+    out: list[dict] = []
+    for item in value:
+        if not isinstance(item, dict) or set(item) != {"package", "range"}:
+            raise _fail("invalid requirement")
+        name = validate_package(item["package"])
+        if name == package or name in seen:
+            raise _fail("invalid requirement package")
+        seen.add(name)
+        out.append({"package": name,
+                    "range": versions.validate_range(ecosystem, item["range"])})
+    return out
+
+
 def validate_release_body(body: Any) -> dict:
-    body = _need_fields(body, {"package", "version", "day"}, {"ecosystem"})
+    body = _need_fields(body, {"package", "version", "day"}, {"ecosystem", "requires"})
     ecosystem = _optional_ecosystem(body)
+    package = validate_package(body["package"])
     return {"ecosystem": ecosystem,
-            "package": validate_package(body["package"]),
+            "package": package,
             "version": validate_version(ecosystem, body["version"]),
-            "day": validate_day(body["day"])}
+            "day": validate_day(body["day"]),
+            "requires": validate_requires(ecosystem, package, body.get("requires", []))}
 
 
 def validate_advisory_body(body: Any) -> dict:
@@ -382,6 +404,12 @@ class Store:
         self.plans: dict[int, dict] = {}
         self.idem: dict[tuple[str, str], dict] = {}
         self.highest_day = 0
+        self.release_requires: dict[tuple[str, str], dict[tuple, list]] = {}
+        self.dep_changes: dict[str, list] = {}
+        self.dep_scans: dict[str, list] = {}
+        self.episodes: list[dict] = []
+        self.open_episodes: dict[tuple[str, str], dict] = {}
+        self.import_floor = 0
         self._generation = secrets.token_hex(16)
 
     def _load(self) -> bool:
@@ -516,7 +544,8 @@ class Store:
         releases = []
         for ecosystem, package in sorted(self.releases):
             for version in versions.sort_versions(ecosystem, list(self.releases[(ecosystem, package)].values())):
-                releases.append({"ecosystem": ecosystem, "package": package, "version": version})
+                releases.append({"ecosystem": ecosystem, "package": package, "version": version,
+                                 "requires": self.requires_of(ecosystem, package, version)})
         advisories = []
         for advisory_id in sorted(self._advisories):
             row = self._advisories[advisory_id]
@@ -565,7 +594,29 @@ class Store:
             "freezes": freezes,
             "idem": idem,
             "highest_day": self.highest_day,
+            "history": self._history_payload(),
+            "import_floor": self.import_floor,
         }
+
+    def _history_payload(self) -> dict:
+        changes = {dep: [[day, crit, list(windows)] for day, crit, windows in rows]
+                   for dep, rows in sorted(self.dep_changes.items())}
+        scans: dict[str, list] = {}
+        for dep, rows in sorted(self.dep_scans.items()):
+            out = []
+            previous = None
+            for day, packages in rows:
+                if previous is not None and packages is previous:
+                    out.append([day, None])
+                else:
+                    out.append([day, [list(item) for item in packages]])
+                previous = packages
+            scans[dep] = out
+        episodes = [{**{k: ep[k] for k in ("deployment_id", "advisory_id", "ecosystem", "package",
+                                           "opened_day", "fix_by", "closed_day")},
+                     "versions": [list(v) for v in ep["versions"]]}
+                    for ep in self.episodes]
+        return {"changes": changes, "scans": scans, "episodes": episodes}
 
     def _export_document(self) -> dict:
         payload = self._state_payload()
@@ -585,7 +636,7 @@ class Store:
             raise _fail("invalid export checksum")
         if doc.get("format") == STAGE1_FORMAT:
             payload = self._upgrade_stage1_payload(payload)
-        state = self._rebuild_from_payload(payload)
+        state = self._rebuild_from_payload(payload, doc.get("format") == FORMAT)
         self._swap_state(state)
 
     def _upgrade_stage1_payload(self, payload: dict) -> dict:
@@ -682,11 +733,19 @@ class Store:
         self.plans = state["plans"]
         self.idem = state["idem"]
         self.highest_day = state["highest_day"]
+        self.release_requires = state["release_requires"]
+        self.dep_changes = state["dep_changes"]
+        self.dep_scans = state["dep_scans"]
+        self.episodes = state["episodes"]
+        self.open_episodes = state["open_episodes"]
+        self.import_floor = state["import_floor"]
 
-    def _rebuild_from_payload(self, payload: dict) -> dict:
+    def _rebuild_from_payload(self, payload: dict, has_history: bool = False) -> dict:
         required = {"fixture", "holdings", "tokens", "used_tokens", "releases",
                     "advisories", "exposures", "plans", "yanks", "freezes",
                     "idem", "highest_day"}
+        if has_history:
+            required = required | {"history", "import_floor"}
         if set(payload) != required:
             raise _fail("invalid export payload")
         fixture = payload["fixture"]
@@ -800,8 +859,12 @@ class Store:
         if not isinstance(raw_releases, list):
             raise _fail("invalid releases")
         releases: dict[tuple[str, str], dict[tuple, str]] = {}
+        release_requires: dict[tuple[str, str], dict[tuple, list]] = {}
+        release_fields = {"ecosystem", "package", "version"}
+        if has_history:
+            release_fields = release_fields | {"requires"}
         for item in raw_releases:
-            if not isinstance(item, dict) or set(item) != {"ecosystem", "package", "version"}:
+            if not isinstance(item, dict) or set(item) != release_fields:
                 raise _fail("invalid release record")
             ecosystem = validate_ecosystem(item["ecosystem"])
             package = validate_package(item["package"])
@@ -812,6 +875,9 @@ class Store:
             if canonical in table:
                 raise _fail("duplicate release")
             table[canonical] = version
+            requires = validate_requires(ecosystem, package, item["requires"]) if has_history else []
+            if requires:
+                release_requires.setdefault(key, {})[canonical] = requires
         for row in deployments_data.values():
             for (ecosystem, package), version in row["packages"].items():
                 table = releases.get((ecosystem, package), {})
@@ -1004,19 +1070,162 @@ class Store:
                 "body": json.loads(json.dumps(record["body"])),
             }
 
-        return {"fixture": normalized_fixture, "teams": teams,
-                "deployments_data": deployments_data, "tokens": tokens,
-                "used_tokens": used_tokens, "releases": releases,
-                "yanks": yanks, "freezes": freezes,
-                "advisories": advisories, "advisories_by_package": advisories_by_package,
-                "exposures": exposures, "plans": plans, "idem": idem,
-                "highest_day": highest_day}
+        state = {"fixture": normalized_fixture, "teams": teams,
+                 "deployments_data": deployments_data, "tokens": tokens,
+                 "used_tokens": used_tokens, "releases": releases,
+                 "release_requires": release_requires,
+                 "yanks": yanks, "freezes": freezes,
+                 "advisories": advisories, "advisories_by_package": advisories_by_package,
+                 "exposures": exposures, "plans": plans, "idem": idem,
+                 "highest_day": highest_day}
+        if has_history:
+            self._history_from_payload(state, payload["history"], payload["import_floor"])
+        else:
+            self._baseline_history(state)
+        return state
+
+    @staticmethod
+    def _baseline_history(state: dict) -> None:
+        dep_changes = {}
+        dep_scans = {}
+        for dep_id, row in state["deployments_data"].items():
+            dep_changes[dep_id] = [(-1, row["criticality"], tuple(row["windows"]))]
+            scans = []
+            if row["packages"] or row["last_scan_day"] is not None:
+                day = row["last_scan_day"]
+                scans.append((day if day is not None else 0, tuple(
+                    (e, p, v) for (e, p), v in sorted(row["packages"].items()))))
+            dep_scans[dep_id] = scans
+        episodes = []
+        open_episodes = {}
+        for dep_id in sorted(state["exposures"]):
+            for adv_id in sorted(state["exposures"][dep_id]):
+                row = state["exposures"][dep_id][adv_id]
+                ep = {k: row[k] for k in ("deployment_id", "advisory_id", "ecosystem", "package",
+                                          "opened_day", "fix_by")}
+                ep["closed_day"] = None
+                ep["versions"] = [(row["opened_day"], row["version"])]
+                episodes.append(ep)
+                open_episodes[(dep_id, adv_id)] = ep
+        state["dep_changes"] = dep_changes
+        state["dep_scans"] = dep_scans
+        state["episodes"] = episodes
+        state["open_episodes"] = open_episodes
+        state["import_floor"] = state["highest_day"]
+
+    @staticmethod
+    def _history_from_payload(state: dict, history: Any, floor: Any) -> None:
+        if not isinstance(history, dict) or set(history) != {"changes", "scans", "episodes"}:
+            raise _fail("invalid history")
+        highest = state["highest_day"]
+        deployments = state["deployments_data"]
+        if not _is_int(floor) or floor < 0 or floor > highest:
+            raise _fail("invalid import floor")
+        changes = history["changes"]
+        scans = history["scans"]
+        if not isinstance(changes, dict) or set(changes) != set(deployments):
+            raise _fail("invalid history changes")
+        if not isinstance(scans, dict) or set(scans) != set(deployments):
+            raise _fail("invalid history scans")
+        dep_changes = {}
+        for dep_id, rows in changes.items():
+            if not isinstance(rows, list) or not rows:
+                raise _fail("invalid history changes")
+            out = []
+            last_day = -2
+            for row in rows:
+                if not isinstance(row, list) or len(row) != 3:
+                    raise _fail("invalid history changes")
+                day, crit, windows = row
+                if not _is_int(day) or day < -1 or day > highest or day < last_day:
+                    raise _fail("invalid history changes")
+                last_day = day
+                out.append((day, validate_criticality(crit), tuple(validate_windows(windows))))
+            if out[0][0] != -1:
+                raise _fail("invalid history changes")
+            dep_changes[dep_id] = out
+        dep_scans = {}
+        for dep_id, rows in scans.items():
+            if not isinstance(rows, list):
+                raise _fail("invalid history scans")
+            out = []
+            last_day = -1
+            previous = None
+            for row in rows:
+                if not isinstance(row, list) or len(row) != 2:
+                    raise _fail("invalid history scans")
+                day, raw = row
+                if not _is_int(day) or day < 0 or day > highest or day < last_day:
+                    raise _fail("invalid history scans")
+                last_day = day
+                if raw is None:
+                    if previous is None:
+                        raise _fail("invalid history scans")
+                    packages = previous
+                else:
+                    if not isinstance(raw, list):
+                        raise _fail("invalid history scans")
+                    items = []
+                    for entry in raw:
+                        if not isinstance(entry, list) or len(entry) != 3:
+                            raise _fail("invalid history scans")
+                        ecosystem = validate_ecosystem(entry[0])
+                        items.append((ecosystem, validate_package(entry[1]),
+                                      validate_version(ecosystem, entry[2])))
+                    packages = tuple(items)
+                out.append((day, packages))
+                previous = packages
+            dep_scans[dep_id] = out
+        episodes = []
+        open_episodes = {}
+        raw_episodes = history["episodes"]
+        if not isinstance(raw_episodes, list):
+            raise _fail("invalid history episodes")
+        for item in raw_episodes:
+            if not isinstance(item, dict) or set(item) != {
+                    "deployment_id", "advisory_id", "ecosystem", "package", "opened_day",
+                    "fix_by", "closed_day", "versions"}:
+                raise _fail("invalid history episodes")
+            ecosystem = validate_ecosystem(item["ecosystem"])
+            ep = {"deployment_id": validate_id(item["deployment_id"]),
+                  "advisory_id": validate_id(item["advisory_id"]),
+                  "ecosystem": ecosystem, "package": validate_package(item["package"]),
+                  "opened_day": validate_day(item["opened_day"]),
+                  "fix_by": validate_day(item["fix_by"]),
+                  "closed_day": None if item["closed_day"] is None else validate_day(item["closed_day"])}
+            raw_versions = item["versions"]
+            if not isinstance(raw_versions, list) or not raw_versions:
+                raise _fail("invalid history episodes")
+            versions_out = []
+            for pair in raw_versions:
+                if not isinstance(pair, list) or len(pair) != 2:
+                    raise _fail("invalid history episodes")
+                versions_out.append((validate_day(pair[0]), validate_version(ecosystem, pair[1])))
+            ep["versions"] = versions_out
+            if ep["deployment_id"] not in deployments or ep["advisory_id"] not in state["advisories"]:
+                raise _fail("invalid history episodes")
+            if ep["opened_day"] > highest or (ep["closed_day"] is not None and ep["closed_day"] > highest):
+                raise _fail("invalid history episodes")
+            episodes.append(ep)
+            if ep["closed_day"] is None:
+                key = (ep["deployment_id"], ep["advisory_id"])
+                if key in open_episodes:
+                    raise _fail("invalid history episodes")
+                open_episodes[key] = ep
+        current = {(d, a) for d, rows in state["exposures"].items() for a in rows}
+        if current != set(open_episodes):
+            raise _fail("history does not match exposures")
+        state["dep_changes"] = dep_changes
+        state["dep_scans"] = dep_scans
+        state["episodes"] = episodes
+        state["open_episodes"] = open_episodes
+        state["import_floor"] = floor
 
     def import_state(self, doc: Any) -> None:
         with self._lock:
             if not isinstance(doc, dict) or set(doc) != {"format", "checksum", "payload"}:
                 raise _fail("invalid export document")
-            if doc.get("format") not in (FORMAT, STAGE1_FORMAT):
+            if doc.get("format") not in (FORMAT, STAGE2_FORMAT, STAGE1_FORMAT):
                 raise _fail("invalid export document")
             try:
                 self._load_payload(doc)
@@ -1060,9 +1269,14 @@ class Store:
             used_tokens.add(team["token"])
         return {"fixture": fixture, "teams": teams, "deployments_data": deployments_data,
                 "tokens": tokens, "used_tokens": used_tokens, "releases": {},
+                "release_requires": {},
                 "yanks": {}, "freezes": [],
                 "advisories": {}, "advisories_by_package": {}, "exposures": {},
-                "plans": {}, "idem": {}, "highest_day": 0}
+                "plans": {}, "idem": {}, "highest_day": 0,
+                "dep_changes": {dep_id: [(-1, row["criticality"], tuple(row["windows"]))]
+                                for dep_id, row in deployments_data.items()},
+                "dep_scans": {dep_id: [] for dep_id in deployments_data},
+                "episodes": [], "open_episodes": {}, "import_floor": 0}
 
     # -- caller / read helpers ---------------------------------------------
     def caller_for_token(self, token: Any) -> dict | None:
@@ -1090,7 +1304,8 @@ class Store:
             "last_scan_day": row["last_scan_day"],
         }
 
-    def get_deployment(self, deployment_id: str, caller: dict | None) -> dict:
+    def get_deployment(self, deployment_id: str, caller: dict | None,
+                       as_of: int | None = None) -> dict:
         with self._lock:
             row = self.deployments_data.get(deployment_id)
             if row is None:
@@ -1098,7 +1313,35 @@ class Store:
             if caller is not None and caller.get("kind") == "team" \
                     and caller.get("team_id") != row["team_id"]:
                 raise ApiError(404, "not_found", "unknown deployment")
-            return self._deployment_view(row)
+            if as_of is None:
+                return self._deployment_view(row)
+            self._check_as_of(as_of)
+            return self._deployment_view_as_of(row, as_of)
+
+    def _deployment_view_as_of(self, row: dict, day: int) -> dict:
+        deployment_id = row["deployment_id"]
+        change = self._at(self.dep_changes[deployment_id], day)
+        scan = self._at(self.dep_scans[deployment_id], day)
+        packages = [] if scan is None else [
+            {"ecosystem": e, "package": p, "version": v} for e, p, v in scan[1]]
+        return {
+            "deployment_id": deployment_id,
+            "team_id": row["team_id"],
+            "criticality": change[1],
+            "windows": list(change[2]),
+            "packages": packages,
+            "last_scan_day": None if scan is None else scan[0],
+        }
+
+    @staticmethod
+    def _at(entries: list, day: int):
+        index = bisect.bisect_right(entries, day, key=lambda entry: entry[0])
+        return entries[index - 1] if index else None
+
+    def _check_as_of(self, as_of: Any) -> None:
+        if not _is_int(as_of) or as_of < 0 or as_of > self.highest_day \
+                or as_of < self.import_floor:
+            raise ApiError(422, "validation_failed", "invalid as_of")
 
     def _advisory_view(self, row: dict) -> dict:
         return {
@@ -1159,9 +1402,38 @@ class Store:
     def covered(self, ecosystem: str, version: str, ranges: list[dict]) -> bool:
         return versions.covered(ecosystem, version, ranges)
 
+    def requires_of(self, ecosystem: str, package: str, version: str) -> list[dict]:
+        with self._lock:
+            table = self.release_requires.get((ecosystem, package))
+            if not table:
+                return []
+            try:
+                canonical = _version_key(ecosystem, version)
+            except ApiError:
+                return []
+            return [{"package": r["package"],
+                     "range": {"introduced": r["range"]["introduced"],
+                               "fixed": r["range"]["fixed"]}}
+                    for r in table.get(canonical, ())]
+
+    def _via_of(self, packages: dict, package_key: tuple[str, str]) -> list[str]:
+        return graph.via_map(packages, self.requires_of).get(package_key, [])
+
     def open_exposure_rows(self) -> list[dict]:
         with self._lock:
-            return [self._exposure_view(key, row) for key, row in self._open_items()]
+            return self._exposure_views(list(self._open_items()))
+
+    def _exposure_views(self, items) -> list[dict]:
+        cache: dict[str, dict] = {}
+        views = []
+        for key, row in items:
+            dep_id = key[0]
+            if dep_id not in cache:
+                cache[dep_id] = graph.via_map(self.deployments_data[dep_id]["packages"],
+                                              self.requires_of)
+            via = cache[dep_id].get((row["ecosystem"], row["package"]), [])
+            views.append(self._exposure_view(key, row, via))
+        return views
 
     def windowed(self, deployment_id: str, day: int) -> bool:
         with self._lock:
@@ -1203,24 +1475,57 @@ class Store:
             for advisory_id in sorted(self.exposures[deployment_id]):
                 yield (deployment_id, advisory_id), self.exposures[deployment_id][advisory_id]
 
-    def _exposure_view(self, key: tuple[str, str], row: dict) -> dict:
+    def _exposure_view(self, key: tuple[str, str], row: dict, via: list[str],
+                       as_of: int | None = None) -> dict:
+        day = self.highest_day if as_of is None else as_of
         advisory = self._advisories.get(row["advisory_id"])
-        exploited = advisory is not None and advisory.get("exploited_day") is not None
+        exploited_day = None if advisory is None else advisory.get("exploited_day")
         return {
             "deployment_id": row["deployment_id"],
             "advisory_id": row["advisory_id"],
             "ecosystem": row["ecosystem"],
             "package": row["package"],
             "version": row["version"],
+            "via": list(via),
             "opened_day": row["opened_day"],
             "fix_by": row["fix_by"],
-            "exploited": exploited,
-            "overdue": self.highest_day > row["fix_by"],
+            "exploited": exploited_day is not None and exploited_day <= day,
+            "overdue": day > row["fix_by"],
         }
+
+    def _exposures_as_of(self, day: int) -> list[tuple[tuple[str, str], dict, int]]:
+        """Open exposures at the end of ``day``: (key, row with that day's version, criticality)."""
+        found = []
+        for ep in self.episodes:
+            if ep["opened_day"] > day or (ep["closed_day"] is not None and ep["closed_day"] <= day):
+                continue
+            version = self._at(ep["versions"], day)
+            if version is None:
+                version = ep["versions"][0]
+            row = {"deployment_id": ep["deployment_id"], "advisory_id": ep["advisory_id"],
+                   "ecosystem": ep["ecosystem"], "package": ep["package"],
+                   "version": version[1], "opened_day": ep["opened_day"],
+                   "fix_by": ep["fix_by"]}
+            found.append(((ep["deployment_id"], ep["advisory_id"]), row))
+        found.sort(key=lambda item: item[0])
+        return found
+
+    def _exposure_views_as_of(self, items, day: int) -> list[dict]:
+        cache: dict[str, dict] = {}
+        views = []
+        for key, row in items:
+            dep_id = key[0]
+            if dep_id not in cache:
+                scan = self._at(self.dep_scans[dep_id], day)
+                running = {} if scan is None else {(e, p): v for e, p, v in scan[1]}
+                cache[dep_id] = graph.via_map(running, self.requires_of)
+            via = cache[dep_id].get((row["ecosystem"], row["package"]), [])
+            views.append(self._exposure_view(key, row, via, day))
+        return views
 
     def list_exposures(self, caller: dict | None, deployment_id: str | None = None,
                        ecosystem: str | None = None, limit: int = 100,
-                       after: str | None = None) -> dict:
+                       after: str | None = None, as_of: int | None = None) -> dict:
         if ecosystem is not None:
             ecosystem = validate_ecosystem(ecosystem)
         if not _is_int(limit) or limit < 1 or limit > 500:
@@ -1234,6 +1539,8 @@ class Store:
                 raise ApiError(422, "validation_failed", "invalid after")
             after_key = (pieces[0], pieces[1])
         with self._lock:
+            if as_of is not None:
+                self._check_as_of(as_of)
             if deployment_id is not None:
                 row = self.deployments_data.get(deployment_id)
                 if row is None:
@@ -1244,8 +1551,9 @@ class Store:
             team_id = None
             if caller is not None and caller.get("kind") == "team":
                 team_id = caller.get("team_id")
-            rows: list[dict] = []
-            for key, row in self._open_items():
+            rows: list[tuple] = []
+            items = self._open_items() if as_of is None else self._exposures_as_of(as_of)
+            for key, row in items:
                 dep_id, adv_id = key
                 if deployment_id is not None and dep_id != deployment_id:
                     continue
@@ -1255,25 +1563,44 @@ class Store:
                     continue
                 if after is not None and (dep_id, adv_id) <= after_key:
                     continue
-                rows.append(self._exposure_view(key, row))
+                rows.append((key, row))
             page = rows[:limit]
-            return {"exposures": page, "has_more": len(rows) > limit}
+            if as_of is None:
+                views = self._exposure_views(page)
+            else:
+                views = self._exposure_views_as_of(page, as_of)
+            return {"exposures": views, "has_more": len(rows) > limit}
 
-    def summary(self) -> dict:
+    def summary(self, as_of: int | None = None) -> dict:
         with self._lock:
-            day = self.highest_day
+            if as_of is not None:
+                self._check_as_of(as_of)
+            day = self.highest_day if as_of is None else as_of
             open_count = 0
             overdue = 0
             exploited_open = 0
             risk = 0
-            for key, row in self._open_items():
+            items = self._open_items() if as_of is None else self._exposures_as_of(day)
+            for key, row in items:
                 open_count += 1
-                view = self._exposure_view(key, row)
-                if view["overdue"]:
+                advisory = self._advisories[row["advisory_id"]]
+                exploited_day = advisory.get("exploited_day")
+                exploited = exploited_day is not None and exploited_day <= day
+                late = day > row["fix_by"]
+                if late:
                     overdue += 1
-                if view["exploited"]:
+                if exploited:
                     exploited_open += 1
-                risk += self.exposure_weight(view, day)
+                if as_of is None:
+                    criticality = self.deployments_data[key[0]]["criticality"]
+                else:
+                    criticality = self._at(self.dep_changes[key[0]], day)[1]
+                weight = criticality * advisory["severity"]
+                if exploited:
+                    weight *= 10
+                if late:
+                    weight *= 5
+                risk += weight
             return {"day": day, "open_exposures": open_count, "overdue": overdue,
                     "exploited_open": exploited_open, "risk": risk}
 
@@ -1284,7 +1611,26 @@ class Store:
         canonical = _version_key(ecosystem, data["version"])
         if canonical not in table:
             table[canonical] = data["version"]
+            requires = data.get("requires") or []
+            if requires:
+                self.release_requires.setdefault((ecosystem, package), {})[canonical] = [
+                    {"package": r["package"],
+                     "range": {"introduced": r["range"]["introduced"],
+                               "fixed": r["range"]["fixed"]}} for r in requires]
         self.highest_day = max(self.highest_day, data["day"])
+
+    def _open_episode(self, row: dict) -> None:
+        ep = {k: row[k] for k in ("deployment_id", "advisory_id", "ecosystem", "package",
+                                  "opened_day", "fix_by")}
+        ep["closed_day"] = None
+        ep["versions"] = [(row["opened_day"], row["version"])]
+        self.episodes.append(ep)
+        self.open_episodes[(row["deployment_id"], row["advisory_id"])] = ep
+
+    def _close_episode(self, deployment_id: str, advisory_id: str, day: int) -> None:
+        ep = self.open_episodes.pop((deployment_id, advisory_id), None)
+        if ep is not None:
+            ep["closed_day"] = day
 
     def _m_advisory(self, data: dict) -> None:
         ecosystem = data.get("ecosystem", "plain")
@@ -1315,6 +1661,7 @@ class Store:
                         "opened_day": day,
                         "fix_by": day + _fix_by_offset(row["severity"]),
                     }
+                    self._open_episode(held[row["advisory_id"]])
         self.highest_day = max(self.highest_day, day)
 
     def _m_exploited(self, data: dict) -> None:
@@ -1329,6 +1676,11 @@ class Store:
         row["packages"] = {(p.get("ecosystem", "plain"), p["package"]): p["version"]
                            for p in data["packages"]}
         row["last_scan_day"] = day
+        scans = self.dep_scans.setdefault(deployment_id, [])
+        packages = tuple((e, p, v) for (e, p), v in sorted(row["packages"].items()))
+        if scans and scans[-1][1] == packages:
+            packages = scans[-1][1]
+        scans.append((day, packages))
         self._refresh_exposures_for(deployment_id, day)
         self.highest_day = max(self.highest_day, day)
 
@@ -1340,9 +1692,12 @@ class Store:
             package_key = (advisory["ecosystem"], advisory["package"])
             version = packages.get(package_key)
             if version is not None and _covered(advisory["ecosystem"], version, advisory["ranges"]):
+                if held[advisory_id]["version"] != version:
+                    self.open_episodes[(deployment_id, advisory_id)]["versions"].append((day, version))
                 held[advisory_id]["version"] = version
             else:
                 del held[advisory_id]
+                self._close_episode(deployment_id, advisory_id, day)
         for package_key, version in packages.items():
             for advisory_id in self.advisories_by_package.get(package_key, ()):
                 if advisory_id in held:
@@ -1356,6 +1711,7 @@ class Store:
                         "opened_day": day,
                         "fix_by": day + _fix_by_offset(advisory["severity"]),
                     }
+                    self._open_episode(held[advisory_id])
         if held:
             self.exposures[deployment_id] = held
 
@@ -1365,6 +1721,8 @@ class Store:
             row["criticality"] = data["criticality"]
         if "windows" in data:
             row["windows"] = list(data["windows"])
+        self.dep_changes.setdefault(data["deployment_id"], []).append(
+            (data["day"], row["criticality"], tuple(row["windows"])))
         self.highest_day = max(self.highest_day, data["day"])
 
     def _m_token(self, data: dict) -> None:
@@ -1432,11 +1790,16 @@ class Store:
             table = self.releases.get((ecosystem, package), {})
             if canonical in table:
                 raise ApiError(409, "already_released", "release already exists")
+            requires = [{"package": r["package"],
+                         "range": {"introduced": r["range"]["introduced"],
+                                   "fixed": r["range"]["fixed"]}}
+                        for r in data.get("requires", [])]
             payload = {"ecosystem": ecosystem, "package": package,
-                       "version": data["version"], "day": data["day"]}
+                       "version": data["version"], "day": data["day"], "requires": requires}
             self._commit("release", payload)
             return {"release": {"ecosystem": ecosystem, "package": package,
-                                "version": data["version"], "day": data["day"]}}
+                                "version": data["version"], "day": data["day"],
+                                "requires": [dict(r) for r in requires]}}
 
     def add_advisory(self, data: dict) -> dict:
         with self._lock:
@@ -1618,5 +1981,5 @@ __all__ = [
     "validate_reset_body", "validate_release_body", "validate_advisory_body",
     "validate_exploited_body", "validate_scan_body", "validate_change_body",
     "validate_token_body", "validate_plan_body", "validate_yank_body",
-    "validate_freeze_body",
+    "validate_freeze_body", "validate_requires", "STAGE2_FORMAT",
 ]

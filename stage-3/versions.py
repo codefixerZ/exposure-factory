@@ -5,6 +5,7 @@ so that the planner, the HTTP layer and the tests can import it directly.
 """
 from __future__ import annotations
 
+import functools
 import re
 from typing import Any
 
@@ -116,11 +117,16 @@ _PARSERS = {"plain": _parse_plain, "wren": _parse_wren,
             "heron": _parse_heron, "crane": _parse_crane}
 
 
+@functools.lru_cache(maxsize=65536)
+def _parse_cached(ecosystem: str, text: str) -> tuple:
+    return _PARSERS[ecosystem](text)
+
+
 def parse_version(ecosystem: str, text: Any) -> tuple:
     ecosystem = validate_ecosystem(ecosystem)
     if not isinstance(text, str) or not text.isascii() or len(text) > _LONGEST:
         raise _fail("invalid version")
-    return _PARSERS[ecosystem](text)
+    return _parse_cached(ecosystem, text)
 
 
 def compare_versions(ecosystem: str, left: str, right: str) -> int:
