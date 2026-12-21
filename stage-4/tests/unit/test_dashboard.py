@@ -352,3 +352,19 @@ def test_dashboard_is_readable_at_375_768_1280_without_sideways_scroll(page, stu
             "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
         )
         assert overflow <= 1, f"sideways scroll at {width}px: {overflow}px"
+
+
+def test_accepted_exposure_shows_acceptance_note_and_keeps_its_state_word(page, stub):
+    srv, state = stub
+    state.exposures[0]["accepted_until"] = 40
+    state.exposures[1]["accepted_until"] = None
+    page.goto("/dashboard")
+    page.fill(tid("dashboard-token"), state.ops_token)
+    page.click(tid("dashboard-open"))
+    page.locator(tid("exposure-d1/A1")).wait_for(state="visible")
+
+    note = page.locator(tid("exposure-d1/A1-accepted"))
+    assert note.inner_text().strip() == "Risk accepted until day 40"
+    assert page.locator(tid("exposure-d1/A1-state")).inner_text().strip() == "open"
+    assert page.locator(tid("exposure-d1/A2-accepted")).count() == 0
+    assert page.locator(tid("exposure-d2/A3-accepted")).count() == 0

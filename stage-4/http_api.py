@@ -1,4 +1,4 @@
-"""HTTP layer for the stage-3 Exposure service.
+"""HTTP layer for the stage-4 Exposure service.
 
 Owns routing, JSON parsing, authentication and permissions, path-id existence
 checks, body validation via ``core.validate_*``, query validation, the
@@ -73,6 +73,8 @@ _ROUTES = (
     ("POST", ("releases",), ("feed",), "release_create"),
     ("POST", ("advisories",), ("feed",), "advisory_create"),
     ("POST", ("advisories", "*advisory_id", "exploited"), ("feed",), "advisory_exploited"),
+    ("POST", ("advisories", "*advisory_id", "amendments"), ("feed",), "advisory_amend"),
+    ("POST", ("advisories", "*advisory_id", "withdrawal"), ("feed",), "advisory_withdraw"),
     ("GET", ("advisories", "*advisory_id"), ("ops",), "advisory_get"),
     ("POST", ("deployments", "*deployment_id", "scans"), ("scanner",), "deployment_scan"),
     ("POST", ("deployments", "*deployment_id", "changes"), ("ops",), "deployment_change"),
@@ -82,6 +84,7 @@ _ROUTES = (
     ("POST", ("plans",), ("ops",), "plan_create"),
     ("POST", ("yanks",), ("feed",), "yank_create"),
     ("POST", ("freezes",), ("ops", "team"), "freeze_create"),
+    ("POST", ("acceptances",), ("ops", "team"), "acceptance_create"),
     ("GET", ("summary",), ("ops",), "summary_get"),
 )
 
@@ -267,25 +270,38 @@ def make_handler(store):
             record = store.get_deployment(deployment_id, caller, as_of=as_of)
             return _wrap_record("deployment", record)
 
-        def _as_of_query(self, query: str):
+        def _as_of_query(self, query: str, with_known: bool = False):
+            names = ("as_of", "known") if with_known else ("as_of",)
             params: dict[str, str] = {}
             for name, value in parse_qsl(query, keep_blank_values=True):
-                if name != "as_of":
+                if name not in names:
                     continue
                 if name in params:
                     raise _HttpError(422, "validation_failed", "duplicate query parameter")
                 params[name] = value
-            if "as_of" not in params:
-                return None
-            text = params["as_of"]
-            if not _DIGITS_RE.fullmatch(text) or len(text) > 9:
-                raise _HttpError(422, "validation_failed", "invalid as_of")
-            return int(text)
+            return self._day_params(params)
+
+        @staticmethod
+        def _day_params(params: dict):
+            as_of = known = None
+            if "as_of" in params:
+                text = params["as_of"]
+                if not _DIGITS_RE.fullmatch(text) or len(text) > 9:
+                    raise _HttpError(422, "validation_failed", "invalid as_of")
+                as_of = int(text)
+            if "known" in params:
+                text = params["known"]
+                if not _DIGITS_RE.fullmatch(text) or len(text) > 9:
+                    raise _HttpError(422, "validation_failed", "invalid known")
+                if as_of is None:
+                    raise _HttpError(422, "validation_failed", "known needs as_of")
+                known = int(text)
+            return as_of, known
 
         def _exposure_query(self, query: str):
             params: dict[str, str] = {}
             for name, value in parse_qsl(query, keep_blank_values=True):
-                if name not in ("deployment_id", "limit", "after", "ecosystem", "as_of"):
+                if name not in ("deployment_id", "limit", "after", "ecosystem", "as_of", "known"):
                     raise _HttpError(422, "validation_failed", "unknown query parameter")
                 if name in params:
                     raise _HttpError(422, "validation_failed", "duplicate query parameter")
@@ -310,18 +326,13 @@ def make_handler(store):
                 if len(pieces) != 2 or not all(_ID_RE.fullmatch(piece) for piece in pieces):
                     raise _HttpError(422, "validation_failed", "invalid after")
                 after = text
-            as_of = None
-            if "as_of" in params:
-                text = params["as_of"]
-                if not _DIGITS_RE.fullmatch(text) or len(text) > 9:
-                    raise _HttpError(422, "validation_failed", "invalid as_of")
-                as_of = int(text)
+            as_of, known = self._day_params(params)
             ecosystem = None
             if "ecosystem" in params:
                 ecosystem = params["ecosystem"]
                 if ecosystem not in ("plain", "wren", "heron", "crane"):
                     raise _HttpError(422, "validation_failed", "invalid ecosystem")
-            return deployment_id, limit, after, ecosystem, as_of
+            return deployment_id, limit, after, ecosystem, as_of, known
 
         def _mutating(self, caller: dict, path: str, validate_fn, operation, success_status: int):
             body = self._json_object()
@@ -406,6 +417,20 @@ def make_handler(store):
                     caller, path, core.validate_exploited_body,
                     lambda data: store.flag_exploited(advisory_id, data), 200)
 
+            if route == "advisory_amend":
+                advisory_id = params["advisory_id"]
+                self._require_advisory(advisory_id)
+                return self._mutating(
+                    caller, path, core.validate_amendment_body,
+                    lambda data: store.amend_advisory(advisory_id, data), 200)
+
+            if route == "advisory_withdraw":
+                advisory_id = params["advisory_id"]
+                self._require_advisory(advisory_id)
+                return self._mutating(
+                    caller, path, core.validate_withdrawal_body,
+                    lambda data: store.withdraw_advisory(advisory_id, data), 200)
+
             if route == "advisory_get":
                 return 200, self._require_advisory(params["advisory_id"])
 
@@ -425,20 +450,22 @@ def make_handler(store):
 
             if route == "deployment_get":
                 base = self._require_deployment(params["deployment_id"], caller)
-                as_of = self._as_of_query(split.query)
+                as_of, _ = self._as_of_query(split.query)
                 if as_of is None:
                     return 200, base
                 return 200, self._require_deployment_as_of(
                     params["deployment_id"], caller, as_of)
 
             if route == "exposures_list":
-                deployment_id, limit, after, ecosystem, as_of = self._exposure_query(split.query)
+                deployment_id, limit, after, ecosystem, as_of, known = self._exposure_query(split.query)
                 if deployment_id is not None:
                     self._require_deployment(deployment_id, caller)
                 kwargs = {"deployment_id": deployment_id, "ecosystem": ecosystem,
                           "limit": limit, "after": after}
                 if as_of is not None:
                     kwargs["as_of"] = as_of
+                if known is not None:
+                    kwargs["known"] = known
                 result = store.list_exposures(caller, **kwargs)
                 return 200, result
 
@@ -465,11 +492,18 @@ def make_handler(store):
                     caller, path, core.validate_freeze_body,
                     lambda data: store.create_freeze(data, caller), 201)
 
+            if route == "acceptance_create":
+                return self._mutating(
+                    caller, path, core.validate_acceptance_body,
+                    lambda data: store.create_acceptance(data, caller), 201)
+
             if route == "summary_get":
-                as_of = self._as_of_query(split.query)
+                as_of, known = self._as_of_query(split.query, with_known=True)
                 if as_of is None:
                     return 200, store.summary()
-                return 200, store.summary(as_of=as_of)
+                if known is None:
+                    return 200, store.summary(as_of=as_of)
+                return 200, store.summary(as_of=as_of, known=known)
 
             raise _HttpError(404, "not_found", "not found")
 

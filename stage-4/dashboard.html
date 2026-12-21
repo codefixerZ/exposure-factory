@@ -282,6 +282,8 @@
 
   .mono { font-family: var(--mono); font-size: 0.9rem; }
 
+  .accepted-note { display: block; margin-top: 0.25rem; font-size: 0.85rem; font-style: italic; }
+
   .badge {
     display: inline-flex;
     align-items: center;
@@ -564,7 +566,12 @@
       icon.setAttribute("aria-hidden", "true");
       badge.appendChild(icon);
       badge.appendChild(element("span", null, prefix + "-state", state));
-      row.appendChild(cell("State", badge));
+      var stateCell = cell("State", badge);
+      if (typeof exposure.accepted_until === "number") {
+        stateCell.appendChild(element("span", "accepted-note", prefix + "-accepted",
+          "Risk accepted until day " + String(exposure.accepted_until)));
+      }
+      row.appendChild(stateCell);
 
       exposuresBox.appendChild(row);
     });

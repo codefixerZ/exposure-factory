@@ -137,15 +137,15 @@ class FakeStore:
         return dict(row)
 
     def list_exposures(self, caller, deployment_id=None, ecosystem=None, limit=100, after=None,
-                       as_of=None):
-        self.calls.append(("list_exposures", caller, deployment_id, ecosystem, limit, after,
-                           as_of))
+                       as_of=None, known=None):
+        entry = ("list_exposures", caller, deployment_id, ecosystem, limit, after, as_of)
+        self.calls.append(entry if known is None else entry + (known,))
         if as_of is not None and (as_of < 0 or as_of > self.highest_day):
             raise FakeApiError(422, "validation_failed")
         return {"exposures": [], "has_more": False}
 
-    def summary(self, as_of=None):
-        self.calls.append(("summary", as_of))
+    def summary(self, as_of=None, known=None):
+        self.calls.append(("summary", as_of) if known is None else ("summary", as_of, known))
         if as_of is not None and (as_of < 0 or as_of > self.highest_day):
             raise FakeApiError(422, "validation_failed")
         return {"day": as_of if as_of is not None else 0, "open_exposures": 0,
@@ -190,6 +190,23 @@ class FakeStore:
         self.calls.append(("flag_exploited", advisory_id, data))
         self._maybe_raise()
         return {"advisory": {"advisory_id": advisory_id, "exploited_day": data["day"]}}
+
+    def amend_advisory(self, advisory_id, data):
+        self.calls.append(("amend_advisory", advisory_id, data))
+        self._maybe_raise()
+        return {"advisory": {"advisory_id": advisory_id, "amended_day": data["day"]}}
+
+    def withdraw_advisory(self, advisory_id, data):
+        self.calls.append(("withdraw_advisory", advisory_id, data))
+        self._maybe_raise()
+        return {"advisory": {"advisory_id": advisory_id, "withdrawn_day": data["day"]}}
+
+    def create_acceptance(self, data, caller):
+        self.calls.append(("create_acceptance", data, caller))
+        self._maybe_raise()
+        return {"acceptance": {"deployment_id": data["deployment_id"],
+                               "advisory_id": data["advisory_id"], "from": data["day"],
+                               "until": data["until"]}}
 
     def scan(self, deployment_id, data):
         self.calls.append(("scan", deployment_id, data))
@@ -319,6 +336,30 @@ def validate_freeze_body(body):
             "day": day}
 
 
+def validate_amendment_body(body):
+    _day(body)
+    if not set(body) <= {"day", "ranges", "severity"} or not set(body) & {"ranges", "severity"}:
+        raise FakeApiError(422, "validation_failed")
+    return dict(body)
+
+
+def validate_withdrawal_body(body):
+    _day(body)
+    if set(body) != {"day"}:
+        raise FakeApiError(422, "validation_failed")
+    return {"day": body["day"]}
+
+
+def validate_acceptance_body(body):
+    day = _day(body)
+    if set(body) != {"deployment_id", "advisory_id", "until", "day"}:
+        raise FakeApiError(422, "validation_failed")
+    until = body["until"]
+    if isinstance(until, bool) or not isinstance(until, int) or until < day:
+        raise FakeApiError(422, "validation_failed")
+    return dict(body)
+
+
 class FakeCore:
     ApiError = FakeApiError
     validate_reset_body = staticmethod(validate_reset_body)
@@ -331,6 +372,9 @@ class FakeCore:
     validate_plan_body = staticmethod(validate_plan_body)
     validate_yank_body = staticmethod(validate_yank_body)
     validate_freeze_body = staticmethod(validate_freeze_body)
+    validate_amendment_body = staticmethod(validate_amendment_body)
+    validate_withdrawal_body = staticmethod(validate_withdrawal_body)
+    validate_acceptance_body = staticmethod(validate_acceptance_body)
 
 
 @pytest.fixture()
@@ -1019,3 +1063,188 @@ def test_refused_request_with_body_leaves_connection_usable(server):
         assert second.status == 200
     finally:
         conn.close()
+
+
+# -- R5, R8: amendments and withdrawals -------------------------------------
+
+AMEND = {"day": 12, "ranges": [{"introduced": "1.0.0", "fixed": "1.3.0"}], "severity": 85}
+
+
+def test_r5_amendment_and_withdrawal_are_feed_only_and_reach_the_store(server):
+    srv, store = server
+    status, body, _ = _request(srv, "POST", "/advisories/A1/amendments", AMEND,
+                               token="feed-token", key="am1")
+    assert (status, body["advisory"]["amended_day"]) == (200, 12)
+    assert store.calls[-1] == ("amend_advisory", "A1", AMEND)
+
+    status, body, _ = _request(srv, "POST", "/advisories/A1/withdrawal", {"day": 14},
+                               token="feed-token", key="wd1")
+    assert (status, body["advisory"]["withdrawn_day"]) == (200, 14)
+    assert store.calls[-1] == ("withdraw_advisory", "A1", {"day": 14})
+
+    for path, payload in (("/advisories/A1/amendments", AMEND),
+                          ("/advisories/A1/withdrawal", {"day": 14})):
+        for token in ("scanner-token", "ops-token", "team1-token"):
+            status, body, _ = _request(srv, "POST", path, payload, token=token, key="x")
+            assert (status, body["error"]["code"]) == (403, "forbidden"), (path, token)
+        status, body, _ = _request(srv, "POST", path, payload, key="x")
+        assert (status, body["error"]["code"]) == (401, "unauthenticated")
+
+
+def test_r5_unknown_advisory_is_404_and_bad_body_is_422(server):
+    srv, store = server
+    for path, payload in (("/advisories/nope/amendments", AMEND),
+                          ("/advisories/nope/withdrawal", {"day": 14})):
+        status, body, _ = _request(srv, "POST", path, payload, token="feed-token", key="n1")
+        assert (status, body["error"]["code"]) == (404, "not_found"), path
+    assert not [c for c in store.calls if c[0] in ("amend_advisory", "withdraw_advisory")]
+
+    for path, payload in (("/advisories/A1/amendments", {"day": 12}),
+                          ("/advisories/A1/amendments", {"day": 12, "severity": 5, "x": 1}),
+                          ("/advisories/A1/withdrawal", {"day": 14, "severity": 5}),
+                          ("/advisories/A1/withdrawal", {})):
+        status, body, _ = _request(srv, "POST", path, payload, token="feed-token", key="b1")
+        assert (status, body["error"]["code"]) == (422, "validation_failed"), (path, payload)
+
+
+def test_r8_amendment_and_withdrawal_need_and_honour_the_idempotency_key(server):
+    srv, store = server
+    for path, payload, call in (("/advisories/A1/amendments", AMEND, "amend_advisory"),
+                                ("/advisories/A1/withdrawal", {"day": 14}, "withdraw_advisory")):
+        status, body, _ = _request(srv, "POST", path, payload, token="feed-token", key=None)
+        assert (status, body["error"]["code"]) == (422, "validation_failed"), path
+        first = _request(srv, "POST", path, payload, token="feed-token", key="k-" + call)
+        again = _request(srv, "POST", path, payload, token="feed-token", key="k-" + call)
+        assert first[:2] == again[:2] and first[0] == 200
+        assert len([c for c in store.calls if c[0] == call]) == 1
+        other = dict(payload, day=payload["day"] + 1)
+        status, body, _ = _request(srv, "POST", path, other, token="feed-token", key="k-" + call)
+        assert (status, body["error"]["code"]) == (409, "idempotency_key_reuse")
+
+
+def test_r8_store_refusal_such_as_withdrawn_is_returned_and_replayed(server):
+    srv, store = server
+    store.raise_on = FakeApiError(409, "withdrawn")
+    first = _request(srv, "POST", "/advisories/A1/amendments", AMEND, token="feed-token", key="w1")
+    assert (first[0], first[1]["error"]["code"]) == (409, "withdrawn")
+    store.raise_on = None
+    again = _request(srv, "POST", "/advisories/A1/amendments", AMEND, token="feed-token", key="w1")
+    assert (again[0], again[1]) == (first[0], first[1])
+    assert len([c for c in store.calls if c[0] == "amend_advisory"]) == 1
+
+
+# -- R30: acceptances --------------------------------------------------------
+
+ACCEPT = {"deployment_id": "d1", "advisory_id": "A1", "until": 40, "day": 12}
+
+
+def test_r30_acceptance_allows_ops_and_team_and_passes_caller(server):
+    srv, store = server
+    status, body, _ = _request(srv, "POST", "/acceptances", ACCEPT, token="ops-token", key="a1")
+    assert status == 201
+    assert body["acceptance"] == {"deployment_id": "d1", "advisory_id": "A1",
+                                  "from": 12, "until": 40}
+    assert store.calls[-1] == ("create_acceptance", ACCEPT, {"kind": "ops"})
+
+    status, _, _ = _request(srv, "POST", "/acceptances", ACCEPT, token="team1-token", key="a2")
+    assert status == 201
+    assert store.calls[-1] == ("create_acceptance", ACCEPT, {"kind": "team", "team_id": "t1"})
+
+    for token in ("feed-token", "scanner-token"):
+        status, body, _ = _request(srv, "POST", "/acceptances", ACCEPT, token=token, key="a3")
+        assert (status, body["error"]["code"]) == (403, "forbidden"), token
+    status, body, _ = _request(srv, "POST", "/acceptances", ACCEPT, key="a3")
+    assert (status, body["error"]["code"]) == (401, "unauthenticated")
+
+
+def test_r30_acceptance_validation_key_and_replay(server):
+    srv, store = server
+    status, body, _ = _request(srv, "POST", "/acceptances", ACCEPT, token="ops-token", key=None)
+    assert (status, body["error"]["code"]) == (422, "validation_failed")
+    status, body, _ = _request(srv, "POST", "/acceptances", dict(ACCEPT, until=11),
+                               token="ops-token", key="v1")
+    assert (status, body["error"]["code"]) == (422, "validation_failed")
+
+    first = _request(srv, "POST", "/acceptances", ACCEPT, token="ops-token", key="r1")
+    again = _request(srv, "POST", "/acceptances", ACCEPT, token="ops-token", key="r1")
+    assert first[:2] == again[:2] and first[0] == 201
+    assert len([c for c in store.calls if c[0] == "create_acceptance"]) == 1
+    status, body, _ = _request(srv, "POST", "/acceptances", dict(ACCEPT, until=41),
+                               token="ops-token", key="r1")
+    assert (status, body["error"]["code"]) == (409, "idempotency_key_reuse")
+
+
+def test_r30_store_refusals_not_found_and_not_exposed_are_passed_on(server):
+    srv, store = server
+    for status_code, code in ((404, "not_found"), (409, "not_exposed"), (409, "stale_time")):
+        store.raise_on = FakeApiError(status_code, code)
+        status, body, _ = _request(srv, "POST", "/acceptances", ACCEPT, token="team1-token",
+                                   key="s-" + code)
+        assert (status, body["error"]["code"]) == (status_code, code)
+    store.raise_on = None
+
+
+# -- R28: known --------------------------------------------------------------
+
+def test_r28_known_is_passed_to_exposures_and_summary_with_as_of(server):
+    srv, store = server
+    store.highest_day = 20
+    status, _, _ = _request(srv, "GET", "/exposures?as_of=4&known=9&limit=5", token="ops-token")
+    assert status == 200
+    assert store.calls[-1] == ("list_exposures", {"kind": "ops"}, None, None, 5, None, 4, 9)
+
+    status, _, _ = _request(srv, "GET", "/exposures?as_of=4&known=4&ecosystem=heron",
+                            token="ops-token")
+    assert status == 200
+    assert store.calls[-1] == ("list_exposures", {"kind": "ops"}, None, "heron", 100, None, 4, 4)
+
+    status, body, _ = _request(srv, "GET", "/summary?as_of=3&known=7", token="ops-token")
+    assert (status, body["day"]) == (200, 3)
+    assert store.calls[-1] == ("summary", 3, 7)
+
+
+def test_r28_known_without_as_of_or_malformed_is_422_on_both_endpoints(server):
+    srv, store = server
+    store.highest_day = 20
+    queries = ("known=5", "as_of=1&known=", "as_of=1&known=-1", "as_of=1&known=%2B2",
+               "as_of=1&known=1.5", "as_of=1&known=abc", "as_of=1&known=1000000000",
+               "as_of=1&known=2&known=3", "as_of=1&known=1%20")
+    for path in ("/exposures", "/summary"):
+        for query in queries:
+            status, body, _ = _request(srv, "GET", path + "?" + query, token="ops-token")
+            assert (status, body["error"]["code"]) == (422, "validation_failed"), (path, query)
+    assert not [c for c in store.calls if c[0] in ("list_exposures", "summary")]
+
+
+def test_r28_known_is_checked_after_as_of_and_limit(server):
+    srv, store = server
+    status, body, _ = _request(srv, "GET", "/exposures?limit=0&as_of=abc&known=abc",
+                               token="ops-token")
+    assert (status, body["error"]["message"]) == (422, "invalid limit")
+    status, body, _ = _request(srv, "GET", "/exposures?as_of=abc&known=abc", token="ops-token")
+    assert (status, body["error"]["message"]) == (422, "invalid as_of")
+    status, body, _ = _request(srv, "GET", "/exposures?known=abc", token="ops-token")
+    assert (status, body["error"]["code"]) == (422, "validation_failed")
+
+
+def test_r28_unknown_deployment_is_404_only_after_query_checks(server):
+    srv, store = server
+    store.highest_day = 20
+    status, body, _ = _request(srv, "GET", "/exposures?deployment_id=nope&as_of=1&known=2",
+                               token="ops-token")
+    assert (status, body["error"]["code"]) == (404, "not_found")
+    status, body, _ = _request(srv, "GET", "/exposures?deployment_id=nope&known=2",
+                               token="ops-token")
+    assert (status, body["error"]["code"]) == (422, "validation_failed")
+
+
+def test_r28_deployment_get_ignores_known(server):
+    srv, store = server
+    store.highest_day = 20
+    store.raise_on = None
+    status, body, _ = _request(srv, "GET", "/deployments/d1?as_of=5&known=zzz", token="ops-token")
+    assert status == 200
+    assert store.calls[-1] == ("get_deployment", "d1", 5)
+    status, _, _ = _request(srv, "GET", "/deployments/d1?known=zzz", token="ops-token")
+    assert status == 200
+    assert store.calls[-1] == ("get_deployment", "d1", None)
