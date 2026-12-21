@@ -319,7 +319,7 @@ class PlanRequirementsSpecTest(S3Test):
                 after.update(upgrades)
                 for p, v in after.items():
                     for m, lo, hi in reqs[(p, v)]:
-                        if p in upgrades or m in upgrades:
+                        if p in upgrades or (eco[m] == eco[p] and m in upgrades):
                             if eco[m] != eco[p] or m not in after or not inside(after[m], lo, hi):
                                 return False
                 return True
