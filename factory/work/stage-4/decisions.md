@@ -28,3 +28,13 @@ Routes: `POST /advisories/{id}/amendments` and `/withdrawal` (feed; Idempotency-
 ## Assumptions (Lead)
 - "Upgrades that fail" (R39, R40) needs no service behaviour beyond a scan reporting the unchanged state; it matters for tests and the planner objective.
 - A request that is refused (4xx) never raises the highest accepted day (§3, stage 1).
+
+## Assumptions (Builder A, 4-core)
+- State is the replay of a baseline (empty fixture or imported stage-3 payload) plus the journal of accepted requests ordered by (day, acceptance seq); a scan below the highest day re-simulates its deployment; `known` replays the journal prefix in a scratch store (§3, §4, R17, R29).
+- A late scan is stale when `day < max(highest_day - 14, known_floor)`; exactly 14 below is accepted (R22, R44).
+- `fix_by` is computed at read time as `opened_day + offset(severity on the day read)` (R20).
+- An exposure is a moment-based episode; one opened and closed on the same day is never visible; an acceptance belongs to the (deployment, advisory) pair, not to one episode (R35).
+- Amendment ranges are re-validated against the advisory's own ecosystem in the Store; check order: validation, stale_time, 404, withdrawn (R6).
+- Flag order of 409s: withdrawn, already_exploited, before_publication; acceptance: stale_time, 404, not_exposed.
+- `known` at or above the highest accepted day reads the live store; `known` given without `as_of` is 422.
+- Import of a stage-1/2/3 document sets `known_floor` and the as_of floor to the highest day of the document (R44, decisions: "import sets import_floor"); a stage-4 export carries its own floors, baseline and journal unchanged.

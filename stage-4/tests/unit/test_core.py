@@ -54,6 +54,13 @@ def reset(store):
     store.reset(fixture_body())
 
 
+def stage3(store):
+    """The document the stage-3 service would export for this store's current state."""
+    payload = store._baseline_payload()
+    return {"format": core.STAGE3_FORMAT, "checksum": core._canonical_hash(payload),
+            "payload": payload}
+
+
 def to_stage2(doc):
     """Translate a stage-3 export into the document the stage-2 service wrote."""
     payload = {k: v for k, v in doc["payload"].items() if k not in ("history", "import_floor")}
@@ -609,7 +616,7 @@ def test_r65_r66_r67_stage1_export_import_compatibility(store, tmp_path, monkeyp
     store.put_idem("feed", "k1", {
         "path": "/releases", "body_hash": "h1", "status": 201,
         "body": {"release": {"package": "libz", "version": "1.0.0", "day": 0}}})
-    stage2_doc = to_stage2(store.export_state())
+    stage2_doc = to_stage2(stage3(store))
     assert stage2_doc["format"] == "exposure-stage2-export-v1"
     payload = stage2_doc["payload"]
     assert set(payload) == {"fixture", "holdings", "tokens", "used_tokens", "releases",
@@ -660,7 +667,7 @@ def test_r65_r66_r67_stage1_export_import_compatibility(store, tmp_path, monkeyp
     # stage-1 import with no packages / plans
     empty = core.Store(str(tmp_path / "empty"))
     empty.reset(fixture_body())
-    base = empty.export_state()
+    base = stage3(empty)
     s1_empty = {"fixture": base["payload"]["fixture"], "holdings": [],
                 "tokens": base["payload"]["tokens"],
                 "used_tokens": base["payload"]["used_tokens"],
@@ -705,9 +712,15 @@ def test_r138_export_format_and_stage2_roundtrip(store, tmp_path, monkeypatch):
     assert plan["plan"]["upgrades"] == [
         {"deployment_id": "d1", "ecosystem": "heron", "package": "libz", "version": "2.0"}]
     doc = store.export_state()
-    assert doc["format"] == "exposure-stage3-export-v1"
+    assert doc["format"] == core.FORMAT
     assert doc["checksum"] == core._canonical_hash(doc["payload"])
-    expected = doc["payload"]
+    assert set(doc["payload"]) == {"baseline", "journal", "idem", "known_floor"}
+    ops_seen = [entry["op"] for entry in doc["payload"]["journal"]]
+    assert ops_seen == ["release"] * 4 + ["advisory", "scan", "yank", "freeze",
+                                           "exploited", "plan"]
+    s3 = stage3(store)
+    assert s3["format"] == "exposure-stage3-export-v1"
+    expected = s3["payload"]
     assert expected["yanks"] == [{"ecosystem": "heron", "package": "libz",
                                   "version": "2.0.1", "day": 2}]
     assert expected["freezes"] == [{"deployment_id": "d1", "from": 5, "until": 6, "day": 3}]
@@ -717,6 +730,10 @@ def test_r138_export_format_and_stage2_roundtrip(store, tmp_path, monkeypatch):
     other = core.Store(str(tmp_path / "other"))
     other.import_state(doc)
     assert other.export_state() == doc
+    third = core.Store(str(tmp_path / "third"))
+    third.import_state(s3)
+    assert third.summary() == store.summary()
+    assert third.list_exposures(ops()) == store.list_exposures(ops())
     assert other.summary() == store.summary()
     assert other.list_exposures(ops()) == store.list_exposures(ops())
     assert other.released_versions("heron", "libz") == ["1.0", "2.0"]
@@ -726,12 +743,12 @@ def test_r138_export_format_and_stage2_roundtrip(store, tmp_path, monkeypatch):
     # tampered checksum / payload rejected and changes nothing
     before = store.export_state()
     tampered = json.loads(json.dumps(doc))
-    tampered["payload"]["yanks"] = []
+    tampered["payload"]["journal"] = []
     with pytest.raises(core.ApiError) as exc:
         store.import_state(tampered)
     assert (exc.value.status, exc.value.code) == (422, "validation_failed")
     tampered = json.loads(json.dumps(doc))
-    tampered["payload"]["highest_day"] = 2
+    tampered["payload"]["known_floor"] = 99
     tampered["checksum"] = core._canonical_hash(tampered["payload"])
     with pytest.raises(core.ApiError) as exc:
         store.import_state(tampered)
@@ -1151,7 +1168,7 @@ def stage2_world(tmp_path):
     old.flag_exploited("A1", {"day": 4})
     old.put_idem("feed", "k1", {"path": "/releases", "body_hash": "h", "status": 201,
                                 "body": {"release": {"package": "libz", "version": "1.0.0", "day": 0}}})
-    return old, to_stage2(old.export_state())
+    return old, to_stage2(stage3(old))
 
 
 def test_r30_r31_r32_r33_import_stage2_document(tmp_path):
@@ -1187,9 +1204,11 @@ def test_r30_r31_r32_r33_import_stage2_document(tmp_path):
     again = core.Store(str(tmp_path / "new"))
     invalid(again.summary, 3)
     other = core.Store(str(tmp_path / "third"))
-    other.import_state(new.export_state())
+    other.import_state(stage3(new))
     invalid(other.summary, 3)
-    assert other.summary(as_of=4) == old.summary()
+    assert new.highest_day > 4
+    invalid(other.summary, new.highest_day - 1)
+    assert other.summary(as_of=new.highest_day) == new.summary()
     # history after the import: close the exposure by upgrading on day 6
     new.scan("d1", {"day": 6, "packages": running(("libz", "1.2.0"))})
     assert new.summary(as_of=5)["open_exposures"] == 1
@@ -1200,14 +1219,14 @@ def test_r33_import_of_stage2_document_with_no_history_floor_zero(tmp_path):
     old = core.Store(str(tmp_path / "old"))
     old.reset(fixture_body())
     new = core.Store(str(tmp_path / "new"))
-    new.import_state(to_stage2(old.export_state()))
+    new.import_state(to_stage2(stage3(old)))
     assert new.summary(as_of=0)["day"] == 0
     invalid(new.summary, 1)
 
 
 def test_import_rejects_malformed_stage3_history(tmp_path):
     old, _doc = stage2_world(tmp_path)
-    good = old.export_state()
+    good = stage3(old)
     new = core.Store(str(tmp_path / "new"))
     before = new.export_state()
     for mutate in (
@@ -1225,7 +1244,7 @@ def test_import_rejects_malformed_stage3_history(tmp_path):
     assert new.export_state() == before
     # a stage-3 document may not carry the stage-2 key set
     stage2_shaped = to_stage2(good)
-    stage2_shaped["format"] = core.FORMAT
+    stage2_shaped["format"] = core.STAGE3_FORMAT
     invalid(new.import_state, stage2_shaped)
     assert new.export_state() == before
 
@@ -1239,3 +1258,454 @@ def test_r4_requires_survive_export_and_reopen(store, tmp_path):
     other.import_state(store.export_state())
     assert other.requires_of("plain", "app", "2.1.0") == [req("libz", "1.2.0", "2.0.0")]
     assert other.export_state() == store.export_state()
+
+
+# ===== stage 4: amendments, withdrawals, since, moments, known, acceptances, import =====
+
+def err(call, status, code, *args, **kw):
+    with pytest.raises(core.ApiError) as exc:
+        call(*args, **kw)
+    assert (exc.value.status, exc.value.code) == (status, code)
+
+
+def world(store, severity=80, scan_day=2):
+    reset(store)
+    for v in ("1.0.0", "1.1.0", "1.2.0", "1.3.0"):
+        release(store, version=v)
+    advisory(store, severity=severity, likelihood=100, day=0)
+    scan(store, day=scan_day)
+    return store
+
+
+def amend(store, advisory_id="A1", day=5, **body):
+    return store.amend_advisory(advisory_id, dict(body, day=day))
+
+
+def withdraw(store, advisory_id="A1", day=5):
+    return store.withdraw_advisory(advisory_id, {"day": day})
+
+
+def flag(store, advisory_id="A1", day=5, **body):
+    return store.flag_exploited(advisory_id, dict(body, day=day))
+
+
+def accept(store, deployment_id="d1", advisory_id="A1", until=20, day=3, caller=None):
+    return store.create_acceptance({"deployment_id": deployment_id, "advisory_id": advisory_id,
+                                    "until": until, "day": day}, caller or ops())
+
+
+def rows(store, **kw):
+    return {(r["deployment_id"], r["advisory_id"]): r
+            for r in store.list_exposures(ops(), limit=500, **kw)["exposures"]}
+
+
+def test_r6_r7_r10_amend_changes_ranges_and_severity_and_shows_amended_day(store):
+    world(store, severity=80)
+    got = amend(store, day=5, severity=30, ranges=[{"introduced": "1.0.0", "fixed": "1.1.0"}])
+    adv = got["advisory"]
+    assert (adv["severity"], adv["amended_day"], adv["withdrawn_day"]) == (30, 5, None)
+    assert adv["ranges"] == [{"introduced": "1.0.0", "fixed": "1.1.0"}]
+    assert store.get_advisory("A1")["amended_day"] == 5
+    amend(store, day=6, severity=95)
+    assert store.get_advisory("A1")["amended_day"] == 6
+    assert store.get_advisory("A1")["ranges"] == [{"introduced": "1.0.0", "fixed": "1.1.0"}]
+
+
+def test_r6_amend_check_order_and_errors(store):
+    world(store)
+    err(store.amend_advisory, 404, "not_found", "NOPE", {"day": 5, "severity": 1})
+    withdraw(store, day=6)
+    err(store.amend_advisory, 409, "withdrawn", "A1", {"day": 7, "severity": 1})
+
+
+def test_r6_amend_ranges_are_checked_against_the_advisorys_ecosystem(store):
+    world(store)
+    err(store.amend_advisory, 422, "validation_failed", "A1",
+        {"day": 5, "ranges": [{"introduced": "1:1.0", "fixed": None}]})
+    assert store.get_advisory("A1")["amended_day"] is None
+
+
+def test_r6_amend_with_a_stale_day_is_refused_and_leaves_no_trace(store):
+    world(store)
+    release(store, package="other", version="1.0.0", day=30)
+    err(store.amend_advisory, 409, "stale_time", "A1", {"day": 3, "severity": 1})
+    assert store.get_advisory("A1")["amended_day"] is None
+    assert store.get_advisory("A1")["severity"] == 80
+
+
+def test_r11_r12_r15_since_sets_the_exploited_day_and_defaults_to_day(store):
+    world(store)
+    advisory(store, "A2", day=2)
+    got = flag(store, day=9, since=4)
+    assert got["advisory"]["exploited_day"] == 4
+    assert flag(store, "A2", day=9)["advisory"]["exploited_day"] == 9
+
+
+def test_r13_r14_flag_errors_withdrawn_already_exploited_before_publication(store):
+    world(store)
+    advisory(store, "A2", day=3)
+    err(store.flag_exploited, 409, "before_publication", "A2", {"day": 5, "since": 2})
+    flag(store, "A2", day=5, since=3)
+    err(store.flag_exploited, 409, "already_exploited", "A2", {"day": 6, "since": 1})
+    withdraw(store, "A2", day=6)
+    err(store.flag_exploited, 409, "withdrawn", "A2", {"day": 7})
+    err(store.flag_exploited, 404, "not_found", "ZZ", {"day": 7})
+
+
+def test_r12_since_equal_to_day_and_to_publication_day_are_accepted(store):
+    world(store)
+    advisory(store, "A2", day=3)
+    advisory(store, "A3", day=4)
+    assert flag(store, "A3", day=4, since=4)["advisory"]["exploited_day"] == 4
+    assert flag(store, "A2", day=7, since=3)["advisory"]["exploited_day"] == 3
+
+
+def test_r9_r16_r17_withdrawal_removes_the_exposure_from_its_day_on(store):
+    world(store)
+    assert ("d1", "A1") in rows(store)
+    withdraw(store, day=5)
+    assert ("d1", "A1") not in rows(store)
+    assert ("d1", "A1") in rows(store, as_of=4)
+    assert ("d1", "A1") not in rows(store, as_of=5)
+    assert store.get_advisory("A1")["withdrawn_day"] == 5
+    assert "A1" not in store.advisories
+    assert store.summary()["open_exposures"] == 0
+    err(store.withdraw_advisory, 409, "withdrawn", "A1", {"day": 6})
+
+
+def test_r18_r19_amendment_that_widens_ranges_opens_an_exposure_that_day(store):
+    world(store)
+    scan(store, packages=[{"ecosystem": "plain", "package": "libz", "version": "1.2.0"}], day=3)
+    assert rows(store) == {}
+    amend(store, day=6, ranges=[{"introduced": "1.0.0", "fixed": "1.3.0"}])
+    got = rows(store)
+    assert got[("d1", "A1")]["opened_day"] == 6
+    assert ("d1", "A1") not in rows(store, as_of=5)
+    assert ("d1", "A1") in rows(store, as_of=6)
+
+
+def test_r18_r20_fix_by_uses_the_severity_of_the_day_read(store):
+    world(store, severity=80)
+    base = rows(store)[("d1", "A1")]
+    assert (base["opened_day"], base["fix_by"]) == (2, 32)
+    amend(store, day=5, severity=95)
+    now = rows(store)[("d1", "A1")]
+    assert now["fix_by"] == 2 + 7
+    assert rows(store, as_of=4)[("d1", "A1")]["fix_by"] == 32
+    assert rows(store, as_of=5)[("d1", "A1")]["fix_by"] == 9
+
+
+def test_r21_r22_a_late_scan_is_accepted_14_days_below_the_highest_day_not_15(store):
+    world(store)
+    release(store, package="other", version="1.0.0", day=30)
+    err(store.scan, 409, "stale_time", "d2", {"day": 15, "packages": []})
+    got = store.scan("d2", {"day": 16, "packages": [
+        {"ecosystem": "plain", "package": "libz", "version": "1.0.0"}]})
+    assert got is not None
+    assert store.deployments_data["d2"]["last_scan_day"] == 16
+
+
+def test_r23_r24_other_requests_below_the_highest_day_are_stale(store):
+    world(store)
+    release(store, package="other", version="1.0.0", day=9)
+    err(store.add_release, 409, "stale_time",
+        {"ecosystem": "plain", "package": "x", "version": "1.0.0", "day": 8})
+    err(store.create_yank, 409, "stale_time",
+        {"ecosystem": "plain", "package": "libz", "version": "1.2.0", "day": 8})
+    err(store.withdraw_advisory, 409, "stale_time", "A1", {"day": 8})
+    err(store.create_plan, 409, "stale_time", 8, 1)
+
+
+def test_r25_r26_a_late_scan_changes_only_what_its_day_and_the_next_scan_decide(store):
+    world(store)
+    scan(store, packages=[{"ecosystem": "plain", "package": "libz", "version": "1.2.0"}], day=10)
+    assert rows(store) == {}
+    scan(store, packages=[{"ecosystem": "plain", "package": "libz", "version": "1.1.0"}], day=6)
+    assert rows(store) == {}
+    got = rows(store, as_of=7)
+    assert got[("d1", "A1")]["version"] == "1.1.0"
+    assert rows(store, as_of=5)[("d1", "A1")]["version"] == "1.0.0"
+    assert rows(store, as_of=9)[("d1", "A1")]["version"] == "1.1.0"
+    assert ("d1", "A1") not in rows(store, as_of=10)
+    assert store.deployments_data["d1"]["last_scan_day"] == 10
+
+
+def test_r25_late_scan_closing_an_exposure_before_the_latest_scan(store):
+    world(store)
+    scan(store, packages=[{"ecosystem": "plain", "package": "libz", "version": "1.0.0"}], day=10)
+    scan(store, packages=[{"ecosystem": "plain", "package": "libz", "version": "1.3.0"}], day=6)
+    assert rows(store, as_of=5)[("d1", "A1")]["opened_day"] == 2
+    assert ("d1", "A1") not in rows(store, as_of=7)
+    live = rows(store)[("d1", "A1")]
+    assert live["opened_day"] == 10
+
+
+def test_r27_r29_known_reads_the_state_as_known_at_the_end_of_that_day(store):
+    world(store)
+    scan(store, packages=[{"ecosystem": "plain", "package": "libz", "version": "1.2.0"}], day=10)
+    scan(store, packages=[{"ecosystem": "plain", "package": "libz", "version": "1.1.0"}], day=6)
+    assert rows(store, as_of=7, known=10)[("d1", "A1")]["version"] == "1.1.0"
+    assert rows(store, as_of=7)[("d1", "A1")]["version"] == "1.1.0"
+    assert rows(store, as_of=7, known=9)[("d1", "A1")]["version"] == "1.0.0"
+    assert rows(store, as_of=9, known=9)[("d1", "A1")]["version"] == "1.0.0"
+    assert store.summary(as_of=7, known=9)["open_exposures"] == 1
+    assert store.summary(as_of=9, known=10)["open_exposures"] == 1
+    assert store.summary(as_of=10, known=10)["open_exposures"] == 0
+
+
+def test_r27_known_does_not_change_the_live_state(store):
+    world(store)
+    scan(store, packages=[{"ecosystem": "plain", "package": "libz", "version": "1.2.0"}], day=10)
+    before = store.export_state()
+    rows(store, as_of=4, known=5)
+    store.summary(as_of=4, known=9)
+    assert store.export_state() == before
+
+
+def test_r28_known_validation(store):
+    world(store)
+    release(store, package="other", version="1.0.0", day=10)
+    err(store.list_exposures, 422, "validation_failed", ops(), known=9)
+    err(store.list_exposures, 422, "validation_failed", ops(), as_of=5, known=4)
+    err(store.list_exposures, 422, "validation_failed", ops(), as_of=5, known=11)
+    err(store.summary, 422, "validation_failed", None, 5)
+    err(store.summary, 422, "validation_failed", 5, 4)
+    err(store.summary, 422, "validation_failed", 5, 11)
+    assert store.summary(as_of=5, known=10)["day"] == 5
+    assert store.summary(as_of=5, known=5)["day"] == 5
+
+
+def test_r31_r32_r33_acceptance_record_and_exposure_view(store):
+    world(store)
+    got = accept(store, until=40, day=12 - 9)
+    assert got == {"acceptance": {"deployment_id": "d1", "advisory_id": "A1",
+                                  "from": 3, "until": 40}}
+    row = rows(store)[("d1", "A1")]
+    assert row["accepted_until"] == 40
+    assert rows(store, as_of=2)[("d1", "A1")]["accepted_until"] is None
+    assert rows(store, as_of=3)[("d1", "A1")]["accepted_until"] == 40
+
+
+def test_r33_r34_accepted_exposures_are_not_overdue_and_weigh_nothing(store):
+    world(store, severity=80)
+    release(store, package="other", version="1.0.0", day=100)
+    live = rows(store)[("d1", "A1")]
+    assert live["overdue"] is True
+    base = store.summary()
+    assert base["overdue"] == 1 and base["risk"] > 0
+    accept(store, until=120, day=100)
+    row = rows(store)[("d1", "A1")]
+    assert (row["overdue"], row["accepted_until"]) == (False, 120)
+    assert store.summary()["risk"] == 0
+    assert store.exposure_weight(store.open_exposure_rows()[0], 100) == 0
+    assert store.accepted_on("d1", "A1", 100) is True
+    assert store.accepted_on("d1", "A1", 121) is False
+    assert store.accepted_on("d1", "A1", 99) is False
+
+
+def test_r35_r36_acceptance_errors_and_team_scope(store):
+    world(store)
+    err(store.create_acceptance, 409, "not_exposed",
+        {"deployment_id": "d2", "advisory_id": "A1", "until": 9, "day": 3}, ops())
+    err(store.create_acceptance, 404, "not_found",
+        {"deployment_id": "nope", "advisory_id": "A1", "until": 9, "day": 3}, ops())
+    t2 = {"kind": "team", "team_id": "t2"}
+    err(store.create_acceptance, 404, "not_found",
+        {"deployment_id": "d1", "advisory_id": "A1", "until": 9, "day": 3}, t2)
+    t1 = {"kind": "team", "team_id": "t1"}
+    assert accept(store, caller=t1)["acceptance"]["until"] == 20
+    withdraw(store, day=7)
+    err(store.create_acceptance, 409, "not_exposed",
+        {"deployment_id": "d1", "advisory_id": "A1", "until": 9, "day": 8}, ops())
+
+
+def test_r37_a_later_acceptance_extends_and_the_larger_until_wins(store):
+    world(store)
+    accept(store, until=10, day=3)
+    accept(store, until=30, day=4)
+    accept(store, until=15, day=5)
+    assert store.accepted_until("d1", "A1", 5) == 30
+    assert store.accepted_until("d1", "A1", 3) == 10
+
+
+def test_r39_r40_a_scan_that_closes_the_exposure_ends_it_even_when_accepted(store):
+    world(store)
+    accept(store, until=40, day=3)
+    scan(store, packages=[{"ecosystem": "plain", "package": "libz", "version": "1.2.0"}], day=6)
+    assert rows(store) == {}
+    assert rows(store, as_of=5)[("d1", "A1")]["accepted_until"] == 40
+    scan(store, packages=[{"ecosystem": "plain", "package": "libz", "version": "1.0.0"}], day=8)
+    assert rows(store)[("d1", "A1")]["opened_day"] == 8
+    assert rows(store)[("d1", "A1")]["accepted_until"] == 40
+
+
+def doc_world(store):
+    world(store)
+    advisory(store, "A2", package="libz", ranges=[{"introduced": "1.0.0", "fixed": "1.1.0"}], day=2)
+    scan(store, packages=[{"ecosystem": "plain", "package": "libz", "version": "1.0.0"}], day=3)
+    amend(store, day=5, severity=50)
+    flag(store, "A2", day=6, since=2)
+    accept(store, until=30, day=7)
+    scan(store, packages=[{"ecosystem": "plain", "package": "libz", "version": "1.1.0"}], day=5)
+    return store
+
+
+def flat(mapping):
+    return {f"{d}/{a}": row for (d, a), row in mapping.items()}
+
+
+def snapshot(store):
+    rows = lambda *a, **k: flat(globals()["rows"](*a, **k))  # noqa: E731
+    out = {"live": rows(store), "summary": store.summary(),
+           "advisories": {a: store.get_advisory(a) for a in ("A1", "A2")}}
+    for day in range(0, 8):
+        out[f"as_of{day}"] = rows(store, as_of=day)
+        for known in range(day, 8):
+            out[f"as_of{day}_k{known}"] = rows(store, as_of=day, known=known)
+    return json.loads(json.dumps(out, sort_keys=True))
+
+
+def test_r46_r47_export_import_round_trip_keeps_all_readings(store, tmp_path):
+    doc_world(store)
+    doc = json.loads(json.dumps(store.export_state()))
+    other = core.Store(str(tmp_path / "o"))
+    other.import_state(doc)
+    assert other.export_state() == doc
+    assert snapshot(other) == snapshot(store)
+    assert other.highest_day == store.highest_day
+
+
+def test_r46_reopen_replays_snapshot_and_wal(store):
+    doc_world(store)
+    reopened = core.Store(store.data_dir)
+    assert snapshot(reopened) == snapshot(store)
+    assert reopened.export_state() == store.export_state()
+    scan(reopened, packages=[{"ecosystem": "plain", "package": "libz", "version": "1.0.0"}], day=9)
+    again = core.Store(store.data_dir)
+    assert snapshot(again) == snapshot(reopened)
+
+
+def test_r46_a_torn_wal_tail_is_dropped_on_reopen(store):
+    doc_world(store)
+    expected = snapshot(store)
+    wal = pathlib.Path(store.data_dir) / "wal.log"
+    candidates = [p for p in pathlib.Path(store.data_dir).iterdir() if "wal" in p.name]
+    assert candidates, "no wal file"
+    with open(candidates[0], "ab") as handle:
+        handle.write(b'{"seq": 99, "op": "sca')
+    assert snapshot(core.Store(store.data_dir)) == expected
+    del wal
+
+
+def test_r47_late_scan_state_equals_a_store_fed_in_day_order(store, tmp_path):
+    reset(store)
+    for v in ("1.0.0", "1.1.0", "1.2.0", "1.3.0"):
+        release(store, version=v)
+    advisory(store, ranges=[{"introduced": "1.0.0", "fixed": "1.2.0"}], severity=60, day=0)
+    seq = [("d1", "1.0.0", 4), ("d2", "1.1.0", 6), ("d1", "1.2.0", 12), ("d1", "1.1.0", 8),
+           ("d2", "1.3.0", 14), ("d2", "1.0.0", 10), ("d1", "1.0.0", 11)]
+    for dep, ver, day in seq:
+        scan(store, dep, [{"ecosystem": "plain", "package": "libz", "version": ver}], day)
+    ordered = core.Store(str(tmp_path / "ordered"))
+    reset(ordered)
+    for v in ("1.0.0", "1.1.0", "1.2.0", "1.3.0"):
+        release(ordered, version=v)
+    advisory(ordered, ranges=[{"introduced": "1.0.0", "fixed": "1.2.0"}], severity=60, day=0)
+    for dep, ver, day in sorted(seq, key=lambda x: x[2]):
+        scan(ordered, dep, [{"ecosystem": "plain", "package": "libz", "version": ver}], day)
+    for day in range(0, 15):
+        assert rows(store, as_of=day) == rows(ordered, as_of=day), day
+    assert rows(store) == rows(ordered)
+    assert store.summary() == ordered.summary()
+
+
+def test_r41_r42_stage3_import_keeps_state_and_has_new_fields_null(store, tmp_path):
+    world(store)
+    scan(store, packages=[{"ecosystem": "plain", "package": "libz", "version": "1.0.0"}], day=8)
+    doc = stage3(store)
+    new = core.Store(str(tmp_path / "n"))
+    new.import_state(doc)
+    assert rows(new) == rows(store)
+    assert new.get_advisory("A1")["amended_day"] is None
+    assert new.get_advisory("A1")["withdrawn_day"] is None
+    assert rows(new)[("d1", "A1")]["accepted_until"] is None
+    amend(new, day=9, severity=10)
+    accept(new, day=9, until=12)
+
+
+def test_r44_stage3_import_sets_the_scan_and_known_floor_at_the_highest_day(store, tmp_path):
+    world(store)
+    release(store, package="other", version="1.0.0", day=8)
+    new = core.Store(str(tmp_path / "n"))
+    new.import_state(stage3(store))
+    for day in (7, 0):
+        err(new.scan, 409, "stale_time", "d2", {"day": day, "packages": []})
+    new.scan("d2", {"day": 8, "packages": []})
+    release(new, package="more", version="1.0.0", day=20)
+    err(new.scan, 409, "stale_time", "d2", {"day": 7, "packages": []})
+    new.scan("d2", {"day": 8, "packages": []})
+    err(new.list_exposures, 422, "validation_failed", ops(), as_of=8, known=7)
+    err(new.summary, 422, "validation_failed", 8, 7)
+    assert new.summary(as_of=8, known=8)["day"] == 8
+    err(new.summary, 422, "validation_failed", 7, 9)
+    assert new.summary(as_of=8, known=20)["day"] == 8
+
+
+def test_r44_the_floor_survives_export_and_reopen(store, tmp_path):
+    world(store)
+    release(store, package="other", version="1.0.0", day=8)
+    new = core.Store(str(tmp_path / "n"))
+    new.import_state(stage3(store))
+    reopened = core.Store(new.data_dir)
+    err(reopened.scan, 409, "stale_time", "d2", {"day": 7, "packages": []})
+    third = core.Store(str(tmp_path / "t"))
+    third.import_state(new.export_state())
+    err(third.scan, 409, "stale_time", "d2", {"day": 7, "packages": []})
+    err(third.summary, 422, "validation_failed", 8, 7)
+
+
+def test_r43_idempotency_records_survive_stage3_import_and_stage4_round_trip(store, tmp_path):
+    world(store)
+    record = {"path": "/advisories/A1/withdrawal", "body_hash": "h", "status": 200,
+              "body": {"advisory": {"advisory_id": "A1"}}}
+    store.put_idem("ops-token", "k1", record)
+    doc = stage3(store)
+    new = core.Store(str(tmp_path / "n"))
+    new.import_state(doc)
+    assert new.get_idem("ops-token", "k1") == record
+    assert new.get_idem("ops-token", "k2") is None
+    reopened = core.Store(new.data_dir)
+    assert reopened.get_idem("ops-token", "k1") == record
+    third = core.Store(str(tmp_path / "t"))
+    third.import_state(json.loads(json.dumps(store.export_state())))
+    assert third.get_idem("ops-token", "k1") == record
+    invalid(store.put_idem, "ops-token", "k3", {"path": "/x"})
+
+
+def test_r6_r9_r30_validators_for_new_bodies():
+    assert core.validate_exploited_body({"day": 5, "since": 3})["since"] == 3
+    for bad in ({"day": 5, "since": -1}, {"day": 5, "since": True}, {"day": 5, "since": "3"},
+                {"day": 5, "extra": 1}):
+        invalid(core.validate_exploited_body, bad)
+    invalid(core.validate_amendment_body, {"day": 5})
+    invalid(core.validate_amendment_body, {"day": 5, "severity": 101})
+    invalid(core.validate_amendment_body, {"day": 5, "ranges": []})
+    assert core.validate_amendment_body({"day": 5, "severity": 0})["severity"] == 0
+    invalid(core.validate_withdrawal_body, {"day": 5, "x": 1})
+    assert core.validate_withdrawal_body({"day": 5}) == {"day": 5}
+    ok = {"deployment_id": "d1", "advisory_id": "A1", "until": 40, "day": 12}
+    assert core.validate_acceptance_body(ok)["until"] == 40
+    invalid(core.validate_acceptance_body, dict(ok, until=11))
+    assert core.validate_acceptance_body(dict(ok, until=12))["until"] == 12
+    invalid(core.validate_acceptance_body, {k: v for k, v in ok.items() if k != "until"})
+
+
+def test_r48_a_rejected_request_leaves_the_state_and_the_journal_unchanged(store):
+    world(store)
+    before = store.export_state()
+    err(store.amend_advisory, 422, "validation_failed", "A1",
+        {"day": 5, "ranges": [{"introduced": "1:1", "fixed": None}]})
+    err(store.create_acceptance, 409, "not_exposed",
+        {"deployment_id": "d2", "advisory_id": "A1", "until": 9, "day": 3}, ops())
+    err(store.flag_exploited, 404, "not_found", "ZZ", {"day": 5})
+    assert store.export_state() == before
