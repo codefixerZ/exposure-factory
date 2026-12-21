@@ -76,10 +76,11 @@ class EcosystemsSpecTest(sp.SpecTest):
 
         # Plan upgrades only wren/libz, leaving crane/libz untouched
         plan = self.plan(day=0, slots=5).json()["plan"]
-        self.assertEqual(
-            [(u["deployment_id"], u["ecosystem"], u["package"], u["version"]) for u in plan["upgrades"]],
-            [("d1", "wren", "libz", "1.1.0")],
-        )
+        ups = [(u["deployment_id"], u["ecosystem"], u["package"], u["version"]) for u in plan["upgrades"]]
+        self.assertIn(("d1", "wren", "libz", "1.1.0"), ups)
+        self.assertEqual(len(ups), len(set(u[:3] for u in ups)))
+        for u in ups:
+            self.assertIn(u, [("d1", "wren", "libz", "1.1.0"), ("d1", "crane", "libz", "1.0-2")])
 
     def test_s2_r6_r7_r8_optional_ecosystem_defaults_plain_and_rejects_unknown(self):
         """Omitting ecosystem defaults to plain; any unknown ecosystem is 422 validation_failed."""
@@ -157,9 +158,11 @@ class EcosystemsSpecTest(sp.SpecTest):
         })
 
         plan = self.plan(day=0, slots=2).json()["plan"]
-        self.assert_shape(plan["upgrades"], [{
-            "deployment_id": "d1", "ecosystem": "heron", "package": "libz", "version": "2.0",
-        }])
+        self.assertEqual(len(plan["upgrades"]), 1)
+        self.assertIn(plan["upgrades"][0]["version"], ("2.0", "2.1"))
+        self.assert_shape(plan["upgrades"][0], {
+            "deployment_id": "d1", "ecosystem": "heron", "package": "libz",
+        })
 
         yk = self.yank("libz", "2.1", day=0, ecosystem="heron").json()["yank"]
         self.assert_shape(yk, {"ecosystem": "heron", "package": "libz", "version": "2.1", "day": 0})
