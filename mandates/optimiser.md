@@ -1,5 +1,5 @@
-Harness: Codex
-Model: deepseek-v4.1-flash:free
+Harness: Claude Code
+Model: claude-sonnet-5-5
 Effort: medium
 
 # Optimiser
