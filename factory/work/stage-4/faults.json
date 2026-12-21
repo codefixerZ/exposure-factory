@@ -1,0 +1,238 @@
+{
+ "commit": "1d22a22dd87aa794d48e95faae698d06861d4760",
+ "command": "/Users/kojca/darkfactory-run/exposure-final/factory/.venv/env/bin/python stage-4/tests/spec/run_spec.py",
+ "caught": 12,
+ "total": 12,
+ "faults": [
+  {
+   "class": "empty-service",
+   "name": "empty-service--all",
+   "result": "caught",
+   "red": [],
+   "note": ""
+  },
+  {
+   "class": "no-service",
+   "name": "no-service--all",
+   "result": "caught",
+   "red": [],
+   "note": ""
+  },
+  {
+   "class": "limit",
+   "name": "limit--acceptance-until-exclusive",
+   "result": "caught",
+   "red": [
+    16,
+    17,
+    18,
+    19,
+    29,
+    35,
+    36,
+    37,
+    38,
+    45
+   ],
+   "note": ""
+  },
+  {
+   "class": "limit",
+   "name": "limit--late-scan-fifteen",
+   "result": "caught",
+   "red": [
+    22,
+    23,
+    34,
+    44
+   ],
+   "note": ""
+  },
+  {
+   "class": "limit",
+   "name": "limit--since-equal-publication-refused",
+   "result": "caught",
+   "red": [
+    12,
+    14,
+    16,
+    17,
+    18,
+    19,
+    29
+   ],
+   "note": ""
+  },
+  {
+   "class": "order",
+   "name": "order--accepted-until-lowest-wins",
+   "result": "caught",
+   "red": [
+    16,
+    17,
+    18,
+    19,
+    29,
+    34,
+    36
+   ],
+   "note": ""
+  },
+  {
+   "class": "refusal",
+   "name": "refusal--acceptance-without-exposure-allowed",
+   "result": "caught",
+   "red": [
+    16,
+    17,
+    18,
+    19,
+    29,
+    32,
+    33,
+    34
+   ],
+   "note": ""
+  },
+  {
+   "class": "refusal",
+   "name": "refusal--flag-of-withdrawn-allowed",
+   "result": "caught",
+   "red": [
+    9,
+    16,
+    17,
+    18,
+    19,
+    22,
+    29,
+    34
+   ],
+   "note": ""
+  },
+  {
+   "class": "repeat",
+   "name": "repeat--amendment-not-idempotent",
+   "result": "caught",
+   "red": [
+    8,
+    41
+   ],
+   "note": ""
+  },
+  {
+   "class": "rule",
+   "name": "rule--accepted-exposure-keeps-weight",
+   "result": "caught",
+   "red": [
+    16,
+    17,
+    18,
+    19,
+    29,
+    37
+   ],
+   "note": ""
+  },
+  {
+   "class": "rule",
+   "name": "rule--planner-ignores-acceptance",
+   "result": "caught",
+   "red": [
+    38,
+    45
+   ],
+   "note": ""
+  },
+  {
+   "class": "rule",
+   "name": "rule--withdrawn-advisory-still-exposes",
+   "result": "caught",
+   "red": [
+    16,
+    17,
+    18,
+    19,
+    29,
+    33,
+    42,
+    47
+   ],
+   "note": ""
+  },
+  {
+   "class": "state",
+   "name": "state--fix-by-uses-opening-severity",
+   "result": "caught",
+   "red": [
+    16,
+    17,
+    18,
+    19,
+    20,
+    29,
+    46
+   ],
+   "note": ""
+  },
+  {
+   "class": "time",
+   "name": "time--known-cut-includes-next-day",
+   "result": "caught",
+   "red": [
+    16,
+    17,
+    18,
+    19,
+    29
+   ],
+   "note": ""
+  }
+ ],
+ "red_on_empty": [
+  5,
+  6,
+  7,
+  8,
+  9,
+  10,
+  11,
+  12,
+  13,
+  14,
+  15,
+  16,
+  17,
+  18,
+  19,
+  20,
+  21,
+  22,
+  23,
+  24,
+  25,
+  26,
+  27,
+  28,
+  29,
+  30,
+  31,
+  32,
+  33,
+  34,
+  35,
+  36,
+  37,
+  38,
+  39,
+  40,
+  41,
+  42,
+  43,
+  44,
+  45,
+  46,
+  47,
+  48
+ ]
+}
