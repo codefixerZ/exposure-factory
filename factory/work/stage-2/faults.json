@@ -1,0 +1,288 @@
+{
+ "commit": "9f42bfc65fe32738c0d99c8b82f540821216ca26",
+ "command": "PLAYWRIGHT_BROWSERS_PATH=/Users/kojca/darkfactory-run/exposure-final/factory/.venv/ms-playwright /Users/kojca/darkfactory-run/exposure-final/factory/.venv/env/bin/python stage-2/tests/spec/run_spec.py",
+ "caught": 12,
+ "total": 12,
+ "faults": [
+  {
+   "class": "empty-service",
+   "name": "empty-service--all",
+   "result": "caught",
+   "red": [],
+   "note": ""
+  },
+  {
+   "class": "no-service",
+   "name": "no-service--all",
+   "result": "caught",
+   "red": [],
+   "note": ""
+  },
+  {
+   "class": "auth",
+   "name": "auth--dashboard-requires-token",
+   "result": "caught",
+   "red": [
+    68,
+    69,
+    70,
+    71,
+    72,
+    73,
+    74,
+    75,
+    76,
+    77,
+    78,
+    79,
+    80,
+    81,
+    82,
+    83,
+    90
+   ],
+   "note": ""
+  },
+  {
+   "class": "limit",
+   "name": "limit--version-max-length",
+   "result": "caught",
+   "red": [
+    14,
+    15,
+    19,
+    20
+   ],
+   "note": ""
+  },
+  {
+   "class": "order",
+   "name": "order--crane-tilde-weight",
+   "result": "caught",
+   "red": [
+    1,
+    2,
+    3,
+    4,
+    43,
+    44,
+    45,
+    46,
+    88
+   ],
+   "note": ""
+  },
+  {
+   "class": "order",
+   "name": "order--heron-suffix-rank",
+   "result": "caught",
+   "red": [
+    35,
+    36,
+    37,
+    38,
+    39
+   ],
+   "note": ""
+  },
+  {
+   "class": "order",
+   "name": "order--wren-numeric-prerelease",
+   "result": "caught",
+   "red": [
+    26,
+    27,
+    28,
+    29,
+    30
+   ],
+   "note": ""
+  },
+  {
+   "class": "refusal",
+   "name": "refusal--yank-already-yanked-ignored",
+   "result": "caught",
+   "red": [
+    53,
+    54,
+    55,
+    56,
+    91
+   ],
+   "note": ""
+  },
+  {
+   "class": "rule",
+   "name": "rule--freeze-window-ignored",
+   "result": "caught",
+   "red": [
+    49,
+    50,
+    51,
+    58,
+    63,
+    64,
+    84,
+    85,
+    91
+   ],
+   "note": ""
+  },
+  {
+   "class": "rule",
+   "name": "rule--yanked-still-planned",
+   "result": "caught",
+   "red": [
+    49,
+    50,
+    51,
+    58,
+    64,
+    89
+   ],
+   "note": ""
+  },
+  {
+   "class": "state",
+   "name": "state--stage1-import-rejected",
+   "result": "caught",
+   "red": [
+    65,
+    66,
+    67
+   ],
+   "note": ""
+  },
+  {
+   "class": "time",
+   "name": "time--freeze-until-exclusive",
+   "result": "caught",
+   "red": [
+    49,
+    50,
+    51,
+    58,
+    63,
+    64,
+    84,
+    85
+   ],
+   "note": ""
+  },
+  {
+   "class": "ui",
+   "name": "ui--dashboard-error-hides-fleet",
+   "result": "caught",
+   "red": [
+    74
+   ],
+   "note": ""
+  },
+  {
+   "class": "ui",
+   "name": "ui--dashboard-state-precedence",
+   "result": "caught",
+   "red": [
+    78,
+    79,
+    80,
+    81,
+    82
+   ],
+   "note": ""
+  }
+ ],
+ "red_on_empty": [
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  7,
+  8,
+  9,
+  10,
+  11,
+  12,
+  13,
+  14,
+  15,
+  16,
+  17,
+  18,
+  19,
+  20,
+  21,
+  22,
+  23,
+  24,
+  25,
+  26,
+  27,
+  28,
+  29,
+  30,
+  31,
+  32,
+  33,
+  34,
+  35,
+  36,
+  37,
+  38,
+  39,
+  40,
+  41,
+  42,
+  43,
+  44,
+  45,
+  46,
+  47,
+  48,
+  49,
+  50,
+  51,
+  52,
+  53,
+  54,
+  55,
+  56,
+  57,
+  58,
+  59,
+  60,
+  61,
+  62,
+  63,
+  64,
+  65,
+  66,
+  67,
+  68,
+  69,
+  70,
+  71,
+  72,
+  73,
+  74,
+  75,
+  76,
+  77,
+  78,
+  79,
+  80,
+  81,
+  82,
+  83,
+  84,
+  85,
+  86,
+  87,
+  88,
+  89,
+  90,
+  91
+ ]
+}
