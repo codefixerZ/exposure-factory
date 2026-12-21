@@ -41,7 +41,7 @@ class ContractAuthTests(SpecTest):
         p = self.plan(0, 1).json()["plan"]
         self.assertEqual(len(p["upgrades"]), 1)
         self.assertEqual(self.deployment("d1")["packages"],
-                         [{"package": "libz", "version": "1.0.0"}])
+                         [{"ecosystem": "plain", "package": "libz", "version": "1.0.0"}])
 
     def test_s1_r13_r14_r18_resource_limits_declared(self):
         # CPU, memory and timeouts are enforced by the harness/client; a normal

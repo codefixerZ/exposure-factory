@@ -25,10 +25,10 @@ class PlansTests(SpecTest):
         self.advisory("A1", "libz", [{"introduced": "1.0.0", "fixed": "1.2.0"}], day=0)
         self.scan("d1", [{"package": "libz", "version": "1.0.0"}], day=0)
         p = self.plan(3, 5).json()["plan"]
-        self.assertIn({"deployment_id": "d1", "package": "libz", "version": "1.2.0"},
+        self.assertIn({"deployment_id": "d1", "ecosystem": "plain", "package": "libz", "version": "1.2.0"},
                       p["upgrades"])
         dep = self.deployment("d1")
-        self.assertEqual(dep["packages"], [{"package": "libz", "version": "1.0.0"}])
+        self.assertEqual(dep["packages"], [{"ecosystem": "plain", "package": "libz", "version": "1.0.0"}])
         self.assertEqual(dep["last_scan_day"], 0)
         exp = self.exposure_list()[0]
         self.assertEqual((exp["opened_day"], exp["fix_by"], exp["version"]),
@@ -62,7 +62,7 @@ class PlansTests(SpecTest):
         # d1 windows [0,3], d2 windows [1,4]
         p1 = self.plan(1, 5).json()["plan"]
         self.assertEqual(p1["upgrades"],
-                         [{"deployment_id": "d2", "package": "libz", "version": "1.2.0"}])
+                         [{"deployment_id": "d2", "ecosystem": "plain", "package": "libz", "version": "1.2.0"}])
         p3 = self.plan(3, 5).json()["plan"]
         got = {(u["deployment_id"], u["package"], u["version"]) for u in p3["upgrades"]}
         self.assertEqual(got, {("d1", "libz", "1.2.0"), ("d1", "other", "2.0.0")})
@@ -102,7 +102,7 @@ class PlansTests(SpecTest):
         self.scan("d1", [{"package": "libz", "version": "1.0.0"}], day=0)
         p = self.plan(0, 5).json()["plan"]
         self.assertEqual(p["upgrades"],
-                         [{"deployment_id": "d1", "package": "libz", "version": "2.0.0"}])
+                         [{"deployment_id": "d1", "ecosystem": "plain", "package": "libz", "version": "2.0.0"}])
 
     def test_s1_r8_r9_r88_slots_and_one_upgrade_per_pair(self):
         for package in ("liba", "libb", "libc"):
@@ -137,7 +137,7 @@ class PlansTests(SpecTest):
         self.scan("d1", [{"package": "libz", "version": "1.0.0"}], day=0)
         p = self.plan(0, 5).json()["plan"]
         self.assertEqual(p["upgrades"],
-                         [{"deployment_id": "d1", "package": "libz", "version": "2.0.0"}])
+                         [{"deployment_id": "d1", "ecosystem": "plain", "package": "libz", "version": "2.0.0"}])
 
     def test_s1_r90_fixed_bound_is_outside_range(self):
         self.release("libz", "1.0.0", day=0)
@@ -146,7 +146,7 @@ class PlansTests(SpecTest):
         self.scan("d1", [{"package": "libz", "version": "1.0.0"}], day=0)
         p = self.plan(0, 1).json()["plan"]
         self.assertEqual(p["upgrades"],
-                         [{"deployment_id": "d1", "package": "libz", "version": "1.5.0"}])
+                         [{"deployment_id": "d1", "ecosystem": "plain", "package": "libz", "version": "1.5.0"}])
 
     def test_s1_r89_one_plan_per_day(self):
         self.assertEqual(self.plan(0, 0).status, 201)
@@ -168,13 +168,13 @@ class PlansTests(SpecTest):
                        if u["deployment_id"] == "d1" and u["package"] == "libz")
         # plan itself did not change runs
         self.assertEqual(self.deployment("d1")["packages"],
-                         [{"package": "libz", "version": "1.0.0"}])
+                         [{"ecosystem": "plain", "package": "libz", "version": "1.0.0"}])
         self.assertEqual(len(self.exposure_list()), 1)
         # team carries out upgrade; scanner reports the result on the plan day
         self.scan("d1", [{"package": upgrade["package"], "version": upgrade["version"]}], day=3)
         self.assertEqual(self.exposure_list(), [])
         self.assertEqual(self.deployment("d1")["packages"],
-                         [{"package": upgrade["package"], "version": upgrade["version"]}])
+                         [{"ecosystem": "plain", "package": upgrade["package"], "version": upgrade["version"]}])
 
     def test_s1_r8_r9_r88_randomized_plan_invariants(self):
         rng = random.Random(424242)

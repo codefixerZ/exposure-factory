@@ -7,7 +7,7 @@ class ReleasesAdvisoriesTests(SpecTest):
                         token=FEED)
         self.assertEqual(r.status, 201)
         self.assertEqual(r.json(),
-                         {"release": {"package": "libz", "version": "1.2.0", "day": 0}})
+                         {"release": {"ecosystem": "plain", "package": "libz", "version": "1.2.0", "day": 0}})
 
     def test_s1_r54_already_released(self):
         self.release("libz", "1.2.0", day=0)
@@ -46,7 +46,7 @@ class ReleasesAdvisoriesTests(SpecTest):
         r = self.s.post("/advisories", body, token=FEED)
         self.assertEqual(r.status, 201)
         self.assertEqual(r.json(), {"advisory": {
-            "advisory_id": "A1", "package": "libz",
+            "advisory_id": "A1", "ecosystem": "plain", "package": "libz",
             "ranges": [{"introduced": "1.0.0", "fixed": "1.2.0"}],
             "severity": 75, "likelihood": 120,
             "published_day": 3, "exploited_day": None,

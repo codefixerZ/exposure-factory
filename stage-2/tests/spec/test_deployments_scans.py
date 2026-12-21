@@ -11,7 +11,7 @@ class DeploymentsScansTests(SpecTest):
         expected = {
             "deployment_id": "d1", "team_id": "t1", "criticality": 3,
             "windows": [0, 3],
-            "packages": [{"package": "libz", "version": "1.0.0"}],
+            "packages": [{"ecosystem": "plain", "package": "libz", "version": "1.0.0"}],
             "last_scan_day": 4,
         }
         self.assertEqual(r.json(), {"deployment": expected})
@@ -57,7 +57,7 @@ class DeploymentsScansTests(SpecTest):
                                  {"package": "libz", "version": "9.9.9"}]},
                              token=SCANNER), 409, "unknown_release")
         dep = self.deployment("d1")
-        self.assertEqual(dep["packages"], [{"package": "libz", "version": "1.0.0"}])
+        self.assertEqual(dep["packages"], [{"ecosystem": "plain", "package": "libz", "version": "1.0.0"}])
         self.assertEqual(dep["last_scan_day"], 1)
 
     def test_s1_r68_packages_response_order(self):
@@ -121,7 +121,7 @@ class DeploymentsScansTests(SpecTest):
         self.assertEqual(self.summary()["risk"], 5 * 50)
         # day 11 mod 7 = 4 is in the new windows, not in the old [0,3]
         p = self.plan(11, 5).json()["plan"]
-        self.assertIn({"deployment_id": "d1", "package": "libz", "version": "1.2.0"},
+        self.assertIn({"deployment_id": "d1", "ecosystem": "plain", "package": "libz", "version": "1.2.0"},
                       p["upgrades"])
 
     def test_s1_r73_change_keeps_open_exposure_fix_by(self):
@@ -147,11 +147,11 @@ class DeploymentsScansTests(SpecTest):
         self.release("zeta", "1.0.0", day=0)
         self.flag("A1", day=0)
         dep = self.deployment("d1")
-        self.assertEqual(dep["packages"], [{"package": "libz", "version": "1.0.0"}])
+        self.assertEqual(dep["packages"], [{"ecosystem": "plain", "package": "libz", "version": "1.0.0"}])
         self.assertEqual(dep["last_scan_day"], 0)
         self.scan("d1", [{"package": "libz", "version": "1.2.0"}], day=1)
         dep = self.deployment("d1")
-        self.assertEqual(dep["packages"], [{"package": "libz", "version": "1.2.0"}])
+        self.assertEqual(dep["packages"], [{"ecosystem": "plain", "package": "libz", "version": "1.2.0"}])
         self.assertEqual(dep["last_scan_day"], 1)
 
     def test_s1_r77_exposure_version_follows_current_run(self):
@@ -198,7 +198,7 @@ class DeploymentsScansTests(SpecTest):
         self.assertEqual(dep["last_scan_day"], 1)
         self.scan("d1", [{"package": "libc", "version": "1.0.0"}], day=2)
         dep = self.deployment("d1")
-        self.assertEqual(dep["packages"], [{"package": "libc", "version": "1.0.0"}])
+        self.assertEqual(dep["packages"], [{"ecosystem": "plain", "package": "libc", "version": "1.0.0"}])
         # empty scan means runs nothing
         self.scan("d1", [], day=3)
         self.assertEqual(self.deployment("d1")["packages"], [])
