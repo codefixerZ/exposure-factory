@@ -1,4 +1,4 @@
-"""Unit tests for the stage-2 planner (R47-R52, R58, R64, R84, R85)."""
+"""Unit tests for the stage-3 planner (R14, R15, R34-R52, R58, R64, R84, R85)."""
 from __future__ import annotations
 
 import importlib.util
@@ -19,7 +19,8 @@ class FakeStore:
     """Read-only Store matching the stage-2 planner helpers in decisions.md."""
 
     def __init__(self, deployments=None, advisories=None, releases=None,
-                 yanked=None, freezes=None, exposures=None, running=None):
+                 yanked=None, freezes=None, exposures=None, running=None, requires=None):
+        self._requires = requires or {}
         self.deployments = deployments or {}
         self.advisories = advisories or {}
         self._releases = releases or {}
@@ -27,6 +28,9 @@ class FakeStore:
         self._freezes = freezes or {}
         self._exposures = exposures or []
         self._running = running or {}
+
+    def requires_of(self, ecosystem, package, version):
+        return list(self._requires.get((ecosystem, package, version), []))
 
     def released_versions(self, ecosystem, package):
         raw = list(self._releases.get((ecosystem, package), []))
@@ -408,9 +412,85 @@ def test_zero_slots_and_policy_switch(monkeypatch):
 
     monkeypatch.delenv("EXPOSURE_PLANNER", raising=False)
     assert planner.DEFAULT_POLICY == "improved"
-    assert planner.build_plan(store, 0, 1)[0]["version"] == "1.3.0"
+    assert planner.build_plan(store, 0, 1) == planner.build_plan(
+        store, 0, 1, policy=planner.DEFAULT_POLICY)
 
     monkeypatch.setenv("EXPOSURE_PLANNER", "reference")
     assert planner.build_plan(store, 0, 1)[0]["version"] == "1.2.0"
     monkeypatch.setenv("EXPOSURE_PLANNER", "improved")
     assert planner.build_plan(store, 0, 1)[0]["version"] == "1.3.0"
+
+
+def requirement_store(deployments=("d1",), ecosystem="plain"):
+    """libz below 1.2.0 is exposed; api 1.0.0 needs libz below 1.2.0, api 1.1.0 needs 1.2.0 up."""
+    rows = {}
+    running = {}
+    exposures = []
+    for dep in deployments:
+        running[dep] = {(ecosystem, "libz"): "1.0.0", (ecosystem, "api"): "1.0.0"}
+        exposures.append(exposure(dep, "A1", ecosystem, "libz", "1.0.0"))
+    return FakeStore(
+        deployments={dep: {"criticality": 3, "windows": [0]} for dep in deployments},
+        advisories={
+            "A1": {"ecosystem": ecosystem, "package": "libz",
+                   "ranges": [{"introduced": "1.0.0", "fixed": "1.2.0"}],
+                   "severity": 50, "likelihood": 0, "exploited_day": None},
+        },
+        releases={(ecosystem, "libz"): ["1.0.0", "1.2.0"],
+                  (ecosystem, "api"): ["1.0.0", "1.1.0"]},
+        exposures=exposures,
+        running=running,
+        requires={
+            (ecosystem, "api", "1.0.0"): [
+                {"package": "libz", "range": {"introduced": "1.0.0", "fixed": "1.2.0"}}],
+            (ecosystem, "api", "1.1.0"): [
+                {"package": "libz", "range": {"introduced": "1.2.0", "fixed": None}}],
+        },
+    )
+
+
+@pytest.mark.parametrize("policy", planner.POLICIES)
+def test_requirements_make_an_upgrade_set_rule_3_r14(policy):
+    """R14: libz alone breaks api's requirement; the plan moves api too, and needs both slots."""
+    store = requirement_store()
+    plan = planner.build_plan(store, 0, 2, policy=policy)
+    assert sorted((u["package"], u["version"]) for u in plan) == [
+        ("api", "1.1.0"), ("libz", "1.2.0")]
+
+
+@pytest.mark.parametrize("policy", planner.POLICIES)
+def test_rule_4_only_binds_sets_that_fit_the_slots_r15(policy):
+    """R15: with one slot the two-upgrade set does not fit, so sending nothing is legal."""
+    store = requirement_store()
+    assert planner.build_plan(store, 0, 1, policy=policy) == []
+
+
+@pytest.mark.parametrize("policy", planner.POLICIES)
+def test_set_slots_are_shared_across_deployments(policy):
+    """R34, R35: wren upgrades of one package to one version share a slot across deployments."""
+    store = requirement_store(deployments=("d1", "d2", "d3"), ecosystem="wren")
+    plan = planner.build_plan(store, 0, 2, policy=policy)
+    assert planner.slot_cost(plan) == 2
+    assert {u["deployment_id"] for u in plan} == {"d1", "d2", "d3"}
+    assert len(plan) == 6
+
+
+def test_guard_recounts_requirements_r14():
+    store = requirement_store()
+    alone = [{"deployment_id": "d1", "ecosystem": "plain", "package": "libz", "version": "1.2.0"}]
+    both = alone + [{"deployment_id": "d1", "ecosystem": "plain", "package": "api",
+                     "version": "1.1.0"}]
+    assert not planner._valid_plan(store, 0, 2, alone)
+    assert planner._valid_plan(store, 0, 2, both)
+    assert not planner._valid_plan(store, 0, 1, both)
+
+
+def test_unsatisfiable_requirement_leaves_exposure_open():
+    """No release of api works with libz 1.2.0, so no legal set exists and nothing is sent."""
+    store = requirement_store()
+    store._requires[("plain", "api", "1.1.0")] = [
+        {"package": "libz", "range": {"introduced": "1.0.0", "fixed": "1.2.0"}}]
+    for policy in planner.POLICIES:
+        assert all(u["package"] != "libz" for u in planner.build_plan(store, 0, 5, policy=policy))
+    assert planner._valid_plan(store, 0, 5, [])
+    assert planner.build_plan(store, 0, 5, policy="reference") == []
