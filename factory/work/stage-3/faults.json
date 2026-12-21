@@ -1,0 +1,229 @@
+{
+ "commit": "ccf9e40ad2d2be45945dfbe20cca3d3e0f0adea4",
+ "command": "/Users/kojca/darkfactory-run/exposure-final/factory/.venv/env/bin/python stage-3/tests/spec/run_spec.py",
+ "caught": 12,
+ "total": 12,
+ "faults": [
+  {
+   "class": "empty-service",
+   "name": "empty-service--all",
+   "result": "caught",
+   "red": [],
+   "note": ""
+  },
+  {
+   "class": "no-service",
+   "name": "no-service--all",
+   "result": "caught",
+   "red": [],
+   "note": ""
+  },
+  {
+   "class": "limit",
+   "name": "limit--as-of-above-highest",
+   "result": "caught",
+   "red": [
+    23,
+    24,
+    25,
+    29,
+    33
+   ],
+   "note": "kept from c59b7557ed399c0e01149557951e0cd00d808241"
+  },
+  {
+   "class": "limit",
+   "name": "limit--requires-eleven",
+   "result": "caught",
+   "red": [
+    3
+   ],
+   "note": "kept from c59b7557ed399c0e01149557951e0cd00d808241"
+  },
+  {
+   "class": "order",
+   "name": "order--via-reverse-sorted",
+   "result": "caught",
+   "red": [
+    9,
+    10,
+    11,
+    12,
+    37,
+    38
+   ],
+   "note": "kept from c59b7557ed399c0e01149557951e0cd00d808241"
+  },
+  {
+   "class": "refusal",
+   "name": "refusal--requires-own-package-allowed",
+   "result": "caught",
+   "red": [
+    3,
+    6,
+    7,
+    8
+   ],
+   "note": "kept from c59b7557ed399c0e01149557951e0cd00d808241"
+  },
+  {
+   "class": "refusal",
+   "name": "refusal--requires-repeat-allowed",
+   "result": "caught",
+   "red": [
+    3,
+    6,
+    7
+   ],
+   "note": "kept from c59b7557ed399c0e01149557951e0cd00d808241"
+  },
+  {
+   "class": "rule",
+   "name": "rule--planner-blind-to-requirements",
+   "result": "caught",
+   "red": [
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    34,
+    35,
+    40,
+    42
+   ],
+   "note": "kept from c59b7557ed399c0e01149557951e0cd00d808241"
+  },
+  {
+   "class": "rule",
+   "name": "rule--planner-requirements-on-upgraded-ignored",
+   "result": "caught",
+   "red": [
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    34,
+    35,
+    40,
+    42
+   ],
+   "note": ""
+  },
+  {
+   "class": "rule",
+   "name": "rule--via-top-level-excludes-itself",
+   "result": "caught",
+   "red": [
+    3,
+    5,
+    9,
+    10,
+    11,
+    12,
+    26,
+    30,
+    31,
+    32,
+    37,
+    38
+   ],
+   "note": "kept from c59b7557ed399c0e01149557951e0cd00d808241"
+  },
+  {
+   "class": "state",
+   "name": "state--as-of-via-uses-today",
+   "result": "caught",
+   "red": [
+    26
+   ],
+   "note": "kept from c59b7557ed399c0e01149557951e0cd00d808241"
+  },
+  {
+   "class": "state",
+   "name": "state--import-floor-ignored",
+   "result": "caught",
+   "red": [
+    33
+   ],
+   "note": "kept from c59b7557ed399c0e01149557951e0cd00d808241"
+  },
+  {
+   "class": "time",
+   "name": "time--exploited-as-of-exclusive",
+   "result": "caught",
+   "red": [
+    25,
+    26,
+    27,
+    29
+   ],
+   "note": "kept from c59b7557ed399c0e01149557951e0cd00d808241"
+  },
+  {
+   "class": "time",
+   "name": "time--summary-overdue-at-fix-by",
+   "result": "caught",
+   "red": [
+    25,
+    26,
+    27,
+    29
+   ],
+   "note": "kept from c59b7557ed399c0e01149557951e0cd00d808241"
+  }
+ ],
+ "red_on_empty": [
+  3,
+  4,
+  5,
+  6,
+  7,
+  8,
+  9,
+  10,
+  11,
+  12,
+  13,
+  14,
+  15,
+  16,
+  17,
+  18,
+  19,
+  20,
+  21,
+  22,
+  23,
+  24,
+  25,
+  26,
+  27,
+  28,
+  29,
+  30,
+  31,
+  32,
+  33,
+  34,
+  35,
+  36,
+  37,
+  38,
+  39,
+  40,
+  41,
+  42
+ ]
+}
