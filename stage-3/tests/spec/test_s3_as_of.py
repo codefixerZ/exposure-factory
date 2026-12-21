@@ -90,6 +90,7 @@ class AsOfSpecTest(S3Test):
         self.err(self.s.get("/deployments/d1?as_of=bad", token="nope"), 401, "unauthenticated")
         self.err(self.s.get("/deployments/nope?as_of=0", token=sp.OPS), 404, "not_found")
         self.err(self.s.get("/deployments/d2?as_of=0", token=sp.TEAM1), 404, "not_found")
+        self.assertEqual(self.s.get("/summary?as_of=0", token=sp.OPS).status, 200)
 
     def test_s3_r24_limit_and_after_are_checked_with_as_of(self):
         """Bad `limit`/`after` stay 422 next to a good or bad `as_of`; unknown parameters stay refused."""
@@ -100,6 +101,8 @@ class AsOfSpecTest(S3Test):
         self.err(self.exposures(query="as_of=3&colour=red"), 422, "validation_failed")
 
     # -- exposures at the end of a day ---------------------------------------------------
+        self.assertEqual(self.exposures(query="as_of=3&limit=1").status, 200)
+
     def test_s3_r25_r26_exposures_as_they_stood_each_day(self):
         """Open exposures, `version`, `via`, `exploited`, `overdue` and `fix_by` at the end of each day."""
         self.timeline()

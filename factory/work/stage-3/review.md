@@ -1,0 +1,4 @@
+# Stage 3 review (Verifier)
+
+R1: cross-reference sentence (§ numbers refer to stage-1.md, named sections to stage-2.md); nothing to run. Read against the two earlier specs while writing the tests: every §/section name used in the spec tests is taken from stage-1.md and stage-2.md.
+R2: prose count ("three parts"); the three parts are covered by the tests of requirements/via/plans (R3-R22, R34-R42), reading the past (R23-R29) and the stage-2 import (R30-R33).

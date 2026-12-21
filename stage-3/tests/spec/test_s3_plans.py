@@ -33,7 +33,7 @@ class PlanRequirementsSpecTest(S3Test):
         self.scan("d1", [{"package": "api", "version": "1.0.0"}, {"package": "libz", "version": "1.0.0"},
                          {"package": "worker", "version": "1.0.0"}], day=0)
 
-    def test_s3_r16_r17_r18_r19_r20_r39_example_three_slots_close_the_exposure(self):
+    def test_s3_r16_r17_r18_r19_r20_example_three_slots_close_the_exposure(self):
         """api 2.0.0, worker 2.0.0 and libz 1.1.0 together: rule 4 forbids a smaller plan when three slots exist."""
         want = {("d1", "api", "2.0.0"), ("d1", "worker", "2.0.0"), ("d1", "libz", "1.1.0")}
         for slots in (3, 4, 1000):

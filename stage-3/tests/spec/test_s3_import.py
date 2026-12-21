@@ -143,6 +143,7 @@ class ImportStage2SpecTest(S3Test):
             self.err(self.s.import_doc(bad), 422, "validation_failed")
         self.err(self.s.post("/releases", {"package": "libz", "version": "1.0.0", "day": 0}, token=sp.FEED),
                  409, "already_released")
+        self.assertEqual(self.s.get("/summary", token=sp.OPS).json()["day"], 0)
 
     def sget(self, as_of):
         resp = self.s.get(f"/summary?as_of={as_of}", token=sp.OPS)

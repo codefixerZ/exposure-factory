@@ -118,12 +118,17 @@ class RequiresSpecTest(S3Test):
         self.err(self.s.post("/releases", {"package": "app", "version": "1.0.0", "day": 0,
                                            "requires": [rq("libz", None, None)]}, token=sp.FEED),
                  409, "already_released")
+        self.assertEqual(self.s.post("/releases", {"package": "app", "version": "1.1.0", "day": 0,
+                                           "requires": [rq("libz", None, None)]}, token=sp.FEED).status, 201)
 
     def test_s3_r7_requirement_on_own_name_in_other_ecosystem_is_still_own_package(self):
         """A package is its ecosystem and name: a wren release may not require wren `app` itself."""
         self.err(self.s.post("/releases", {"ecosystem": "wren", "package": "app", "version": "1.0.0",
                                            "day": 0, "requires": [rq("app", None, None)]},
                              token=sp.FEED), 422, "validation_failed")
+        self.assertEqual(self.s.post("/releases", {"ecosystem": "wren", "package": "app", "version": "1.0.0",
+                                                   "day": 0, "requires": [rq("libz", None, None)]},
+                                     token=sp.FEED).status, 201)
 
     def test_s3_r3_r36_requirement_on_unreleased_package_accepted(self):
         """The named package need not have a release: 201, and the record keeps the requirement."""
@@ -174,6 +179,7 @@ class RequiresSpecTest(S3Test):
             self.err(self.s.post("/releases", body, token=token), 403, "forbidden")
         self.err(self.s.post("/releases", body, token="nope"), 401, "unauthenticated")
         self.err(self.s.post("/releases", body, token=None), 401, "unauthenticated")
+        self.assertEqual(self.s.post("/releases", body, token=sp.FEED).status, 201)
 
     def test_s3_r3_requires_release_day_rules_unchanged(self):
         """A release with `requires` obeys day rules: stale_time refuses and changes nothing."""
@@ -182,3 +188,4 @@ class RequiresSpecTest(S3Test):
                                          "requires": [rq("libz", None, None)]}, token=sp.FEED)
         self.err(resp, 409, "stale_time")
         self.rel("app", "1.0.0", day=5, requires=[rq("libz", None, None)])
+        self.assertEqual(self.s.post("/releases", {"package": "app", "version": "1.0.0", "day": 5}, token=sp.FEED).status, 409)
