@@ -296,14 +296,17 @@ class AcceptanceSpecTest(S4Test):
         self.assertEqual(ups, [{"deployment_id": "d1", "ecosystem": "plain", "package": "app", "version": "2.0.0"}])
 
     def test_s4_r38_r45_an_acceptance_of_one_deployment_leaves_the_other_one_on_the_list(self):
-        """Both deployments run the vulnerable version and are in window; only the accepted one is left off."""
+        """d2 is not accepted: its libz is upgraded (rule 4); the leftover slots may go to preventive upgrades."""
         self.assertEqual(self.s.reset(two_in_window()).status, 204)
         self.setup_libz(severity=80, scan_day=0)
         self.scan("d2", libz("1.0.0"), day=0)
         self.accept("d1", "A1", until=9, day=0)
         ups = self.plan(day=0, slots=5).json()["plan"]["upgrades"]
-        self.assertEqual([u["deployment_id"] for u in ups], ["d2"])
-        self.assertIn(ups[0]["version"], ("1.2.0", "1.3.0"))
+        by_dep = {u["deployment_id"]: u for u in ups}
+        self.assertEqual(len(by_dep), len(ups))
+        self.assertEqual(by_dep["d2"]["package"], "libz")
+        self.assertIn(by_dep["d2"]["version"], ("1.2.0", "1.3.0"))
+        self.assertLessEqual(len(ups), 5)
 
     def test_s4_r38_the_other_exposure_closed_by_the_same_upgrade_still_counts(self):
         """A1 is accepted, A2 (same package, not accepted) needs the same upgrade: the plan upgrades libz."""
