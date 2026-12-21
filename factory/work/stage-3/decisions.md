@@ -39,3 +39,4 @@ A "running" map is `dict[(ecosystem, package) -> version text]` for one deployme
 ## Assumptions
 - "A deployment's upgrades on one day are carried out at the same time" (R39): rule 3 is evaluated on the set of all upgrades of one deployment in the plan together.
 - A requirement's range uses the spec's range semantics (introduced inclusive, fixed exclusive, missing introduced = from the oldest, per §3) in the ecosystem's order.
+- 3-http: `/summary` and `/deployments/{id}` keep ignoring unknown query parameters as in stage 2 (only `as_of` is parsed; duplicate or bad `as_of` is 422); `/exposures` still rejects unknown ones (stage-2 §9, conservative).
