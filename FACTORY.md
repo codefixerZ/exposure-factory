@@ -1,8 +1,8 @@
 # FACTORY.md
 
-A five-seat band for Band Desktop that builds a multi-stage service from a pasted task and spec, with no human input
-after the dispatch. Draft v2 (2026-12-15): models are not chosen yet, so cost and time sections are empty until the
-first measured run.
+A five-seat band for Band Desktop that builds a multi-stage service from a pasted task and spec. In the submitted run
+(Exposure track) it built and accepted all four stages. No human wrote code, chose a design or answered a question; the
+three human messages in the room are listed under "The submitted run" below.
 
 ## Seats
 
@@ -107,7 +107,58 @@ stage folder.
 7. After `STAGE REPORT final`, stop the seats (`band stop --as <owner>/<handle>` each): late messages still in their queues
    would cost turns for nothing. Then `factory/bin/usage <kickoff>` writes `usage.json`; download `room.json` from the Band console, unchanged.
 
-## Cost and time
+## The submitted run
 
-To be filled from the submitted run: per seat model, tokens, spend, wall time per stage (Claude Code and Codex from
-`usage.json`; OpenCode seats self-reported here).
+Room "Exposure factory run", one task dispatched at 2026-12-18 23:48 (UTC+7). `STAGE REPORT final` at 2026-12-21 15:27.
+
+| Stage | Opened | Accepted / reported | Working time | Requirements | Faults caught | REJECTs |
+|---|---|---|---|---|---|---|
+| 1 | 18/12 23:48 | 19/12 02:04 | 2 h 16 | 138 | 12/12 | 2 |
+| 2 | 19/12 02:04 | 21/12 10:20 | about 2 h 40, in three pieces (provider outages, below) | 91 | 12/12 | 0 |
+| 3 | 21/12 10:20 | 21/12 12:36 | 2 h 16 | 42 | 12/12 | 0 |
+| 4 | 21/12 12:36 | 21/12 15:27 | 2 h 51 | 48 | 12/12 | 0 |
+
+Final checks (stage 4): Verifier spec suite for stages 1-4, 318 tests, 0 failures; `check-stage 4` passes on host and
+isolated; planted faults 12/12 caught plus 2 controls. Objective: the improved planner beats the spec's reference policy
+on 5/5 decision seeds in all 12 cells (17.7-62.9 % lower loss, slowest call 0.558 s), with the win rule committed
+before measuring. The Lead's open risks: 20 of 48 stage-4 requirements are exercised only by the Verifier's spec tests
+(R1-R4 by hand); the win rule was measured on the simulator's quarters only. Reports: `factory/work/stage-N/report.md`.
+
+Room: 519 text messages (Lead 310, Builder A 103, Verifier 53, Builder B 27, Optimiser 23, human 3), of them 192 handoff
+parts. Git: 116 seat commits and 7 operator commits: the factory set-up before the dispatch, and the provider switches,
+which touch only `factory/seats.conf`, `factory/bin/seat-run`, `factory/bin/seats.py`, `factory/bin/create-seats` and the
+harness and model lines of the mandates.
+
+### What went wrong: the model budget
+
+The factory never stopped for a reason of its own; the providers did. We had a $0 budget plus small prepaid plans, and
+ran out three times. We did not start a fresh room each time, as the section above says we would; we kept the same room
+and repository so the work done was not thrown away. Every change is an operator commit, and every human message is here:
+
+1. 18/12: all five seats on Codex with DeepSeek V4.1 Flash through Token Harbor (Agent Pass). At 19/12 03:09 the
+   prepaid allowance ran out (HTTP 402) in the middle of stage 2. Seats stopped.
+2. 20/12 02:14: seats moved to the Antigravity CLI (Google AI Pro plan): Lead and Verifier on Claude Sonnet 5.5, the
+   others on Gemini Neon. Human message 2 (NOTE to the Lead, 19/12 19:17 UTC) said the provider had refused every
+   call, that the seats now ran on another provider, and to resume stage 2 from the ledger, the handoffs and git log
+   (posting `NOTE resume <item>` for items in progress). It said nothing about what to build. The weekly quota was used up within
+   the hour; seats stopped.
+3. 21/12 09:23: Lead and Verifier on Claude Code with Claude Sonnet 5.5 (the owner's Claude plan); Builders and
+   Optimiser on Codex with DeepSeek V4.1 Flash (free tier, Token Harbor). At 11:05 the free allowance ran out (429);
+   Builders and Optimiser moved to Claude Sonnet 5.5 too. Their new sessions had lost the turn they were in, so human
+   message 3 (OPERATOR NOTE, 21/12 04:13 UTC) told those three seats to re-read their handoff and the ledger and
+   continue. It said nothing about the work. Stages 2 (rest), 3 and 4 ran on Claude Sonnet 5.5 only.
+
+Human message 1 is the task. No other human message was sent, and nothing was edited in `stage-N/` or `factory/work/`
+by hand.
+
+## Cost
+
+| Model (harness) | Seats, period | Tokens | Spend |
+|---|---|---|---|
+| DeepSeek V4.1 Flash 1214 (Codex, Token Harbor) | all, 18-19/12 | 18.4 M input, 175.6 M cache read, 2.6 M output | the $0.99 Agent Pass ($2.50 weekly allowance, used up) |
+| Gemini Neon / Claude Sonnet 5.5 (Antigravity CLI) | all, 20/12 | not recorded by the harness | Google AI Pro plan quota (weekly limit reached) |
+| DeepSeek V4.1 Flash free (Codex, Token Harbor) | Builders, Optimiser, 21/12 | 1.3 M input, 23.4 M cache read, 0.4 M output | $0 (free tier, used up) |
+| Claude Sonnet 5.5 (Claude Code) | Lead, Verifier from 21/12 09:23; all from 11:05 | 3.1 M cache write, 86.3 M cache read, 0.8 M output | Claude Max plan quota: about 15 % of one 5-hour window per hour with five seats |
+
+`usage.json` holds the Codex and Claude Code sessions (`factory/bin/usage`, plus each seat's earlier Codex home); the
+Antigravity sessions are not in it because the event's usage command cannot read them.
