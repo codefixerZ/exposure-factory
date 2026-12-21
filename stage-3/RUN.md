@@ -1,10 +1,10 @@
-# Stage 2 — Exposure service
+# Stage 3 — Exposure service
 
-Build and start the HTTP service from this folder (`stage-2/`):
+Build and start the HTTP service from this folder (`stage-3/`):
 
 ```sh
-docker build -t exposure-stage-2 .
-docker run -d --name exposure-stage-2 -e PORT=8080 -p 8080:8080 exposure-stage-2
+docker build -t exposure-stage-3 .
+docker run -d --name exposure-stage-3 -e PORT=8080 -p 8080:8080 exposure-stage-3
 ```
 
 The container serves `GET /health` (200 once ready) on `0.0.0.0:$PORT`

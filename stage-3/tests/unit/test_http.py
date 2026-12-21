@@ -1,4 +1,4 @@
-"""Unit tests for the stage-2 HTTP layer (item 2-http).
+"""Unit tests for the stage-3 HTTP layer (item 3-http).
 
 These tests exercise ``http_api.make_handler`` end-to-end over loopback sockets
 with a fake store implementing the binding interface from
@@ -121,10 +121,13 @@ class FakeStore:
         return caller["kind"]
 
     # -- read lookups ----------------------------------------------------
-    def get_deployment(self, deployment_id, caller):
+    def get_deployment(self, deployment_id, caller, as_of=None):
+        self.calls.append(("get_deployment", deployment_id, as_of))
         row = self.deployments.get(deployment_id)
         if row is None or (caller["kind"] == "team" and row["team_id"] != caller["team_id"]):
             raise FakeApiError(404, "not_found")
+        if as_of is not None and (as_of < 0 or as_of > self.highest_day):
+            raise FakeApiError(422, "validation_failed")
         return dict(row)
 
     def get_advisory(self, advisory_id):
@@ -133,12 +136,20 @@ class FakeStore:
             raise FakeApiError(404, "not_found")
         return dict(row)
 
-    def list_exposures(self, caller, deployment_id=None, ecosystem=None, limit=100, after=None):
-        self.calls.append(("list_exposures", caller, deployment_id, ecosystem, limit, after))
+    def list_exposures(self, caller, deployment_id=None, ecosystem=None, limit=100, after=None,
+                       as_of=None):
+        self.calls.append(("list_exposures", caller, deployment_id, ecosystem, limit, after,
+                           as_of))
+        if as_of is not None and (as_of < 0 or as_of > self.highest_day):
+            raise FakeApiError(422, "validation_failed")
         return {"exposures": [], "has_more": False}
 
-    def summary(self):
-        return {"day": 0, "open_exposures": 0, "overdue": 0, "exploited_open": 0, "risk": 0}
+    def summary(self, as_of=None):
+        self.calls.append(("summary", as_of))
+        if as_of is not None and (as_of < 0 or as_of > self.highest_day):
+            raise FakeApiError(422, "validation_failed")
+        return {"day": as_of if as_of is not None else 0, "open_exposures": 0,
+                "overdue": 0, "exploited_open": 0, "risk": 0}
 
     # -- state transfer --------------------------------------------------
     def reset(self, body):
@@ -416,10 +427,10 @@ def test_server_listen_backlog_supports_fifty_in_flight_connections():
 
 def test_dockerfile_copies_exactly_the_service_modules():
     dockerfile = (STAGE_DIR / "Dockerfile").read_text()
-    assert ("COPY app.py http_api.py core.py planner.py versions.py dashboard.html ./"
+    assert ("COPY app.py http_api.py core.py graph.py planner.py versions.py dashboard.html ./"
             in dockerfile)
     assert "mkdir -p /app/data" in dockerfile
-    for name in ("app.py", "http_api.py", "core.py", "planner.py", "versions.py",
+    for name in ("app.py", "http_api.py", "core.py", "graph.py", "planner.py", "versions.py",
                  "dashboard.html", "Dockerfile", "RUN.md"):
         assert (STAGE_DIR / name).is_file(), f"missing {name}"
 
@@ -621,17 +632,18 @@ def test_exposures_query_parsing_and_errors(server):
     srv, store = server
     status, _, _ = _request(srv, "GET", "/exposures", token="ops-token")
     assert status == 200
-    assert store.calls[-1] == ("list_exposures", {"kind": "ops"}, None, None, 100, None)
+    assert store.calls[-1] == ("list_exposures", {"kind": "ops"}, None, None, 100, None, None)
 
     status, _, _ = _request(srv, "GET", "/exposures?limit=1&after=d1/A1&deployment_id=d1",
                             token="ops-token")
     assert status == 200
-    assert store.calls[-1] == ("list_exposures", {"kind": "ops"}, "d1", None, 1, "d1/A1")
+    assert store.calls[-1] == ("list_exposures", {"kind": "ops"}, "d1", None, 1, "d1/A1", None)
 
     status, _, _ = _request(srv, "GET", "/exposures?ecosystem=heron&limit=7&after=d1/A1",
                             token="ops-token")
     assert status == 200
-    assert store.calls[-1] == ("list_exposures", {"kind": "ops"}, None, "heron", 7, "d1/A1")
+    assert store.calls[-1] == ("list_exposures", {"kind": "ops"}, None, "heron", 7, "d1/A1",
+                               None)
 
     for ecosystem in ("plain", "wren", "heron", "crane"):
         status, _, _ = _request(srv, "GET", f"/exposures?ecosystem={ecosystem}",
@@ -646,11 +658,101 @@ def test_exposures_query_parsing_and_errors(server):
     "after=d1/A@1", "after=d1//A1", "after=/", "unknown=1", "limit=1&limit=2",
     "ecosystem=", "ecosystem=other", "ecosystem=HERON",
     "ecosystem=heron&ecosystem=wren", "ecosystem=heron&unknown=1",
+    "as_of=", "as_of=-1", "as_of=%2B1", "as_of=1.5", "as_of=abc",
+    "as_of=1%20", "as_of=1000000000", "as_of=1&as_of=2", "as_of=1&unknown=1",
 ])
 def test_exposures_bad_query_is_422(server, query):
     srv, _ = server
     status, body, _ = _request(srv, "GET", "/exposures?" + query, token="ops-token")
     assert (status, body["error"]["code"]) == (422, "validation_failed")
+
+
+def test_r23_r28_exposures_as_of_passes_int_and_keeps_other_params(server):
+    srv, store = server
+    store.highest_day = 10
+    status, _, _ = _request(srv, "GET", "/exposures?as_of=4", token="ops-token")
+    assert status == 200
+    assert store.calls[-1] == ("list_exposures", {"kind": "ops"}, None, None, 100, None, 4)
+
+    status, _, _ = _request(
+        srv,
+        "GET",
+        "/exposures?as_of=7&ecosystem=heron&limit=3&after=d1/A1&deployment_id=d1",
+        token="ops-token")
+    assert status == 200
+    assert store.calls[-1] == ("list_exposures", {"kind": "ops"}, "d1", "heron", 3, "d1/A1", 7)
+
+    status, body, _ = _request(srv, "GET", "/exposures?as_of=10", token="ops-token")
+    assert status == 200
+    assert store.calls[-1][-1] == 10
+    status, body, _ = _request(srv, "GET", "/exposures?as_of=11", token="ops-token")
+    assert (status, body["error"]["code"]) == (422, "validation_failed")
+
+
+def test_r24_exposures_limit_and_after_checked_before_as_of(server):
+    srv, store = server
+    # invalid limit wins over invalid as_of
+    status, body, _ = _request(srv, "GET", "/exposures?as_of=bad&limit=0", token="ops-token")
+    assert (status, body["error"]["code"]) == (422, "validation_failed")
+    # invalid after wins over invalid as_of
+    status, body, _ = _request(srv, "GET", "/exposures?as_of=bad&after=d1", token="ops-token")
+    assert (status, body["error"]["code"]) == (422, "validation_failed")
+    # as_of is still rejected once limit/after are valid
+    status, body, _ = _request(srv, "GET", "/exposures?as_of=bad&limit=1&after=d1/A1",
+                               token="ops-token")
+    assert (status, body["error"]["code"]) == (422, "validation_failed")
+
+
+def test_r23_r24_summary_as_of(server):
+    srv, store = server
+    store.highest_day = 10
+    status, body, _ = _request(srv, "GET", "/summary?as_of=6", token="ops-token")
+    assert status == 200
+    assert body["day"] == 6
+    assert store.calls[-1] == ("summary", 6)
+
+    status, body, _ = _request(srv, "GET", "/summary", token="ops-token")
+    assert status == 200
+    assert store.calls[-1] == ("summary", None)
+
+    for query in ("as_of=", "as_of=-1", "as_of=%2B1", "as_of=abc", "as_of=1000000000",
+                  "as_of=1&as_of=2"):
+        status, body, _ = _request(srv, "GET", "/summary?" + query, token="ops-token")
+        assert (status, body["error"]["code"]) == (422, "validation_failed"), query
+
+    status, body, _ = _request(srv, "GET", "/summary?as_of=11", token="ops-token")
+    assert (status, body["error"]["code"]) == (422, "validation_failed")
+
+    status, _, _ = _request(srv, "GET", "/summary?unknown=1", token="ops-token")
+    assert status == 200
+    assert store.calls[-1] == ("summary", None)
+
+
+def test_r29_deployment_as_of(server):
+    srv, store = server
+    store.highest_day = 10
+    status, body, _ = _request(srv, "GET", "/deployments/d1?as_of=5", token="ops-token")
+    assert status == 200
+    assert body["deployment"]["deployment_id"] == "d1"
+    assert store.calls[-1] == ("get_deployment", "d1", 5)
+
+    status, _, _ = _request(srv, "GET", "/deployments/d1", token="ops-token")
+    assert status == 200
+    assert store.calls[-1] == ("get_deployment", "d1", None)
+
+    for query in ("as_of=", "as_of=-1", "as_of=abc", "as_of=1.5", "as_of=1000000000",
+                  "as_of=1&as_of=2"):
+        status, body, _ = _request(srv, "GET", "/deployments/d1?" + query, token="ops-token")
+        assert (status, body["error"]["code"]) == (422, "validation_failed"), query
+
+    status, body, _ = _request(srv, "GET", "/deployments/d1?as_of=11", token="ops-token")
+    assert (status, body["error"]["code"]) == (422, "validation_failed")
+
+    status, _, _ = _request(srv, "GET", "/deployments/d1?unknown=1", token="ops-token")
+    assert status == 200
+
+    status, body, _ = _request(srv, "GET", "/deployments/nope?as_of=5", token="ops-token")
+    assert (status, body["error"]["code"]) == (404, "not_found")
 
 
 def test_exposures_deployment_query_404_when_unknown_or_other_team(server):

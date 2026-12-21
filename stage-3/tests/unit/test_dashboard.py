@@ -1,4 +1,4 @@
-"""Unit tests for the stage-2 operations dashboard (item 2-dashboard).
+"""Unit tests for the stage-3 operations dashboard (item 3-http).
 
 Static checks verify the self-contained page (no external hosts) and the required
 `data-testid` contract. Browser checks run the real page in headless Chromium
@@ -78,13 +78,17 @@ SUMMARY = {"day": 41, "open_exposures": 212, "overdue": 9, "exploited_open": 14,
 
 EXPOSURES = [
     {"deployment_id": "d1", "advisory_id": "A1", "ecosystem": "wren", "package": "libz",
-     "version": "1.0.0", "opened_day": 4, "fix_by": 34, "exploited": False, "overdue": False},
+     "version": "1.0.0", "via": ["api"], "opened_day": 4, "fix_by": 34,
+     "exploited": False, "overdue": False},
     {"deployment_id": "d1", "advisory_id": "A2", "ecosystem": "heron", "package": "libq",
-     "version": "2.0", "opened_day": 5, "fix_by": 35, "exploited": True, "overdue": True},
+     "version": "2.0", "via": ["api", "worker"], "opened_day": 5, "fix_by": 35,
+     "exploited": True, "overdue": True},
     {"deployment_id": "d2", "advisory_id": "A3", "ecosystem": "crane", "package": "libp",
-     "version": "1.0-1", "opened_day": 6, "fix_by": 96, "exploited": False, "overdue": True},
+     "version": "1.0-1", "via": [], "opened_day": 6, "fix_by": 96,
+     "exploited": False, "overdue": True},
     {"deployment_id": "d2", "advisory_id": "A4", "ecosystem": "plain", "package": "libz",
-     "version": "3.0.0", "opened_day": 7, "fix_by": 37, "exploited": False, "overdue": False},
+     "version": "3.0.0", "via": ["root"], "opened_day": 7, "fix_by": 37,
+     "exploited": False, "overdue": False},
 ]
 
 
